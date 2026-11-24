@@ -14,6 +14,7 @@ import {
   claimVerdict,
   claimSourceText,
   formatValue,
+  formatNumber,
   sourceCount,
   shortAuthors,
   SINGLE_SOURCE_NOTE,
@@ -825,7 +826,7 @@ function Dashboard({ sharedData = null }) {
                               {" · "}
                               {item.benchmark || "Unknown benchmark"}
                               {" · "}
-                              {item.reported_value}
+                              {formatNumber(item.reported_value)}
                               <small>{item.paper_title}</small>
                             </li>
                           ))}
@@ -1022,8 +1023,8 @@ function Dashboard({ sharedData = null }) {
 
                           <div className="db-cmp-rows">
                             {[
-                              [paperOf(item.claim_a_id) || "Paper A", item.reported_value_a, a],
-                              [paperOf(item.claim_b_id) || "Paper B", item.reported_value_b, b]
+                              [paperOf(item.claim_a_id) || "Paper A", formatNumber(item.reported_value_a), a],
+                              [paperOf(item.claim_b_id) || "Paper B", formatNumber(item.reported_value_b), b]
                             ].map(([name, shownValue, numeric], row) => (
                               <div className="db-cmp-row" key={row}>
                                 <span className="db-cmp-name">{name}</span>
@@ -1137,7 +1138,7 @@ function Dashboard({ sharedData = null }) {
                       {" · "}
                       {item.benchmark || "Unknown benchmark"}
                       {" · "}
-                      {item.reported_value}
+                      {formatNumber(item.reported_value)}
                       <small>{item.paper_title}</small>
                     </li>
                   ))}

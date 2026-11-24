@@ -123,6 +123,15 @@ export function claimSourceText(claim) {
   return first?.evidence || "";
 }
 
+// Show whole numbers with one decimal ("16.0") so results read consistently.
+export function formatNumber(raw) {
+  const value = Number(raw);
+  if (raw === null || raw === undefined || raw === "" || !Number.isFinite(value)) {
+    return raw ?? "-";
+  }
+  return Number.isInteger(value) ? value.toFixed(1) : String(value);
+}
+
 export function formatValue(claim) {
   const value = Number(claim?.reported_value);
 

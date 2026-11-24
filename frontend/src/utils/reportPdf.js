@@ -8,6 +8,7 @@ import {
   formatSeconds,
   claimVerdict,
   formatValue,
+  formatNumber,
   sourceCount,
   shortAuthors,
   SINGLE_SOURCE_NOTE,
@@ -193,8 +194,8 @@ export function downloadReportPdf(analysisData) {
       head: [["Model / benchmark", "Paper A", "Paper B", "Gap", "Verdict"]],
       body: comparisons.map((item) => [
         `${item.model_name || "Same model"} / ${item.benchmark_name || ""}`,
-        item.reported_value_a,
-        item.reported_value_b,
+        formatNumber(item.reported_value_a),
+        formatNumber(item.reported_value_b),
         item.value_diff,
         item.relation_type === "Agrees" ? "Agrees" : "Contradicts"
       ]),
