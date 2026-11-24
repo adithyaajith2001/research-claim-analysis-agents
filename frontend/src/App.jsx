@@ -11,6 +11,7 @@ import Analysis from "./pages/Analysis";
 import About from "./pages/About";
 import Account from "./pages/Account";
 import Explore from "./pages/Explore";
+import SharedReport from "./pages/SharedReport";
 import ProtectedRoute from "./components/layout/ProtectedRoute";
 import NotFound from "./pages/NotFound";
 import { getSession } from "./services/authService";
@@ -41,6 +42,9 @@ function App() {
         />
 
         <Route path="/explore" element={<Explore />} />
+
+        {/* Read-only report opened from a shared link (no sign-in needed) */}
+        <Route path="/shared/:token" element={<SharedReport />} />
 
 
         {/* =====================================================

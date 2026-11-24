@@ -36,3 +36,4 @@ frontend/src.zip
 backend/data/analysis_cache.json
 backend/data/llm_cache.jsonl
 backend/data/history.json
+backend/data/shared_reports.json

@@ -4,6 +4,7 @@ import html
 import json
 import os
 import re
+import secrets
 import sys
 import threading
 import time
@@ -1136,6 +1137,94 @@ def _history_write(data: dict) -> None:
 class HistoryEntryRequest(BaseModel):
     email: str
     entry: dict
+
+
+
+# ============================================================
+# SHARED REPORTS
+# ============================================================
+# A person can turn one finished report into a read-only link. Anyone who has
+# the link can open it, so a link is only made when the person asks for one.
+# The link needs this backend to be reachable by whoever opens it.
+
+SHARE_FILE = os.path.join(BACKEND_DIR, "data", "shared_reports.json")
+SHARE_LOCK = threading.Lock()
+SHARE_MAX_REPORTS = 200
+SHARE_MAX_BYTES = 6 * 1024 * 1024
+
+
+def _share_read() -> dict:
+    try:
+        with open(SHARE_FILE, "r", encoding="utf-8") as handle:
+            data = json.load(handle)
+        return data if isinstance(data, dict) else {}
+    except FileNotFoundError:
+        return {}
+    except Exception as error:
+        print(f"[warn] could not read shared reports: {error}")
+        return {}
+
+
+def _share_write(data: dict) -> None:
+    os.makedirs(os.path.dirname(SHARE_FILE), exist_ok=True)
+    temp = SHARE_FILE + ".tmp"
+    with open(temp, "w", encoding="utf-8") as handle:
+        json.dump(data, handle)
+    os.replace(temp, SHARE_FILE)
+
+
+class ShareRequest(BaseModel):
+    analysis: dict
+
+
+@app.post("/api/share")
+async def create_share(request: Request):
+    raw = await request.body()
+
+    if len(raw) > SHARE_MAX_BYTES:
+        raise HTTPException(status_code=413, detail="This report is too large to share.")
+
+    try:
+        analysis = ShareRequest.model_validate_json(raw).analysis
+    except Exception:
+        raise HTTPException(status_code=400, detail="A report is required.")
+
+    # Only what the dashboard draws is kept: no raw response, no account data.
+    analysis = {k: v for k, v in analysis.items() if k != "rawResponse"}
+
+    token = secrets.token_urlsafe(12)
+
+    with SHARE_LOCK:
+        data = _share_read()
+        data[token] = {"created": time.time(), "analysis": analysis}
+        if len(data) > SHARE_MAX_REPORTS:
+            newest = sorted(data.items(), key=lambda kv: kv[1].get("created", 0), reverse=True)
+            data = dict(newest[:SHARE_MAX_REPORTS])
+        _share_write(data)
+
+    return {"token": token}
+
+
+@app.get("/api/share/{token}")
+def get_share(token: str):
+    with SHARE_LOCK:
+        item = _share_read().get(token)
+
+    if not item:
+        raise HTTPException(status_code=404, detail="This shared report was not found.")
+
+    return {"analysis": item["analysis"], "created": item.get("created")}
+
+
+@app.delete("/api/share/{token}")
+def delete_share(token: str):
+    """Stop sharing: the link stops working."""
+    with SHARE_LOCK:
+        data = _share_read()
+        removed = data.pop(token, None) is not None
+        if removed:
+            _share_write(data)
+    return {"ok": removed}
 
 
 @app.get("/api/history")

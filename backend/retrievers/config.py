@@ -36,6 +36,54 @@ VALIDATED_BENCHMARKS = [
     "TruthfulQA", "BIG-Bench", "BBH",
 ]
 
+# --- Wider benchmark coverage (OFF by default) --------------------------------
+# WHY off by default: reading more benchmarks makes the extractor look at more
+# of every paper, which means more Gemini calls (free-tier quota) and slower
+# runs. Results you have already confirmed use the short list above, so they
+# stay exactly the same unless you switch this on.
+#
+# TO SWITCH ON: add this line to backend/.env and restart the backend
+#     RCAI_BENCHMARKS=extended
+#
+# "MATH" is deliberately not in the set: it is also an ordinary English word
+# ("math problems"), so matching it would flag many unrelated paragraphs.
+import os
+
+try:
+    from dotenv import load_dotenv
+
+    load_dotenv()
+except Exception:
+    pass
+
+EXTENDED_BENCHMARKS = [
+    "WinoGrande", "PIQA", "ARC-Easy", "ARC-Challenge",
+    "TriviaQA", "NaturalQuestions", "MBPP",
+]
+
+# Short column headings that papers use in tables, mapped to the full name so
+# the same benchmark is recognised across papers.
+BENCHMARK_ALIASES = {
+    "winog": "WinoGrande",
+    "arc-e": "ARC-Easy",
+    "arc-c": "ARC-Challenge",
+    "nq": "NaturalQuestions",
+    "triqa": "TriviaQA",
+}
+
+EXTENDED_BENCHMARKS_ON = (
+    os.getenv("RCAI_BENCHMARKS", "").strip().lower() == "extended"
+)
+
+if EXTENDED_BENCHMARKS_ON:
+    for _name in EXTENDED_BENCHMARKS:
+        if _name not in VALIDATED_BENCHMARKS:
+            VALIDATED_BENCHMARKS.append(_name)
+
+ACTIVE_BENCHMARK_ALIASES = (
+    dict(BENCHMARK_ALIASES) if EXTENDED_BENCHMARKS_ON else {}
+)
+
 # Used to build arXiv search queries later (Adithya's retrieval agent will
 # use something similar - keep this consistent with hers when she sends it).
 DOMAIN_SEARCH_KEYWORDS = [

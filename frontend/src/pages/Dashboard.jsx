@@ -26,6 +26,7 @@ import { getFullReport, getHistory, syncHistory } from "../services/historyServi
 
 import "../styles/report.css";
 import "../styles/reportView.css";
+import { createShare, deleteShare } from "../services/analysisService";
 
 
 // ============================================================
@@ -117,14 +118,28 @@ function ConfidenceRing({ score, tone }) {
 // PAGE
 // ============================================================
 
-function Dashboard() {
+function Dashboard({ sharedData = null }) {
   const navigate = useNavigate();
 
-  const { analysisData, updateAnalysisData } = useContext(AnalysisContext);
+  const { analysisData: contextData, updateAnalysisData } = useContext(AnalysisContext);
+
+  // A shared report is shown read-only from the data the link returned,
+  // without touching this browser's own analysis.
+  const isShared = Boolean(sharedData);
+  const analysisData = useMemo(
+    () => (sharedData ? { ...sharedData, status: "Analyzed" } : contextData),
+    [sharedData, contextData]
+  );
 
   const [loadingLatest, setLoadingLatest] = useState(false);
   const [openClaim, setOpenClaim] = useState(null);
   const [openPaper, setOpenPaper] = useState(null);
+
+  // Sharing: idle -> confirm -> creating -> done (or error)
+  const [shareStep, setShareStep] = useState("idle");
+  const [shareToken, setShareToken] = useState("");
+  const [shareError, setShareError] = useState("");
+  const [shareCopied, setShareCopied] = useState(false);
 
   const topic = analysisData?.topic || "";
   const status = analysisData?.status || "";
@@ -132,7 +147,7 @@ function Dashboard() {
   // Opened with nothing in memory (page reloaded, or opened from the menu
   // before running anything): show this account's latest saved report
   // instead of an empty page.
-  const nothingLoaded = !topic || status === "Not Analyzed";
+  const nothingLoaded = !isShared && (!topic || status === "Not Analyzed");
 
   useEffect(() => {
     if (!nothingLoaded) return undefined;
@@ -336,6 +351,43 @@ function Dashboard() {
     requestAnimationFrame(() => document.getElementById(`tab-${target.id}`)?.focus());
   };
 
+  const shareUrl = shareToken
+    ? `${window.location.origin}/shared/${shareToken}`
+    : "";
+
+  const makeShareLink = async () => {
+    setShareStep("creating");
+    setShareError("");
+    try {
+      const token = await createShare(analysisData);
+      setShareToken(token);
+      setShareStep("done");
+    } catch (error) {
+      setShareError(error?.message || "The link could not be created.");
+      setShareStep("error");
+    }
+  };
+
+  const copyShareLink = async () => {
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      setShareCopied(true);
+      setTimeout(() => setShareCopied(false), 2000);
+    } catch {
+      setShareError("Copying was blocked. Select the link and copy it by hand.");
+    }
+  };
+
+  const stopSharing = async () => {
+    try {
+      await deleteShare(shareToken);
+    } catch {
+      /* the link may already be gone */
+    }
+    setShareToken("");
+    setShareStep("idle");
+  };
+
   const downloadReport = () => {
     downloadReportPdf(analysisData);
   };
@@ -466,7 +518,7 @@ function Dashboard() {
             </div>
 
             <div className="rc-header-actions">
-              {!String(topic || "").startsWith("Uploaded paper:") && (
+              {!isShared && !String(topic || "").startsWith("Uploaded paper:") && (
                 <button
                   type="button"
                   className="rc-button"
@@ -480,6 +532,16 @@ function Dashboard() {
                   Run again
                 </button>
               )}
+              {!isShared && (
+                <button
+                  type="button"
+                  className="rc-button"
+                  onClick={() => setShareStep(shareStep === "idle" ? "confirm" : "idle")}
+                  aria-expanded={shareStep !== "idle"}
+                >
+                  Share
+                </button>
+              )}
               <button
                 type="button"
                 className="rc-button"
@@ -487,15 +549,90 @@ function Dashboard() {
               >
                 Download PDF report
               </button>
-              <button
-                type="button"
-                className="rc-button rc-button-primary"
-                onClick={() => navigate("/analysis")}
-              >
-                New analysis
-              </button>
+              {isShared ? (
+                <button
+                  type="button"
+                  className="rc-button rc-button-primary"
+                  onClick={() => navigate("/")}
+                >
+                  About ResearchClaimAI
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="rc-button rc-button-primary"
+                  onClick={() => navigate("/analysis")}
+                >
+                  New analysis
+                </button>
+              )}
             </div>
           </header>
+
+          {isShared && (
+            <p className="db-shared-note">
+              You are viewing a shared, read-only report. Scores are automated
+              estimates; check the source papers.
+            </p>
+          )}
+
+          {!isShared && shareStep !== "idle" && (
+            <div className="db-share rc-card" role="region" aria-label="Share this report">
+              {(shareStep === "confirm" || shareStep === "creating" || shareStep === "error") && (
+                <>
+                  <p>
+                    <strong>Anyone with the link can read this report.</strong>{" "}
+                    The link opens a read-only copy of it (not your account),
+                    and you can stop sharing at any time. It only works for
+                    people who can reach this app.
+                  </p>
+                  {shareStep === "error" && (
+                    <p className="db-share-error" role="alert">{shareError}</p>
+                  )}
+                  <div className="db-share-actions">
+                    <button
+                      type="button"
+                      className="rc-button rc-button-primary"
+                      onClick={makeShareLink}
+                      disabled={shareStep === "creating"}
+                    >
+                      {shareStep === "creating" ? "Creating link…" : "Create link"}
+                    </button>
+                    <button type="button" className="rc-button" onClick={() => setShareStep("idle")}>
+                      Cancel
+                    </button>
+                  </div>
+                </>
+              )}
+
+              {shareStep === "done" && (
+                <>
+                  <p><strong>Your link is ready.</strong></p>
+                  <div className="db-share-link">
+                    <input
+                      type="text"
+                      readOnly
+                      value={shareUrl}
+                      aria-label="Shared report link"
+                      onFocus={(event) => event.target.select()}
+                    />
+                    <button type="button" className="rc-button rc-button-primary" onClick={copyShareLink}>
+                      {shareCopied ? "Copied" : "Copy link"}
+                    </button>
+                  </div>
+                  {shareError && <p className="db-share-error" role="alert">{shareError}</p>}
+                  <div className="db-share-actions">
+                    <button type="button" className="rc-button" onClick={stopSharing}>
+                      Stop sharing
+                    </button>
+                    <button type="button" className="rc-button" onClick={() => setShareStep("idle")}>
+                      Close
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
 
 
           {/* ---------- SUMMARY ---------- */}

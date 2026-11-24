@@ -86,6 +86,27 @@ _BENCHMARK_FAMILY_PATTERNS = (
     "mbpp",
 )
 
+# Wider benchmark set (switched on with RCAI_BENCHMARKS=extended in .env).
+try:
+    from config import EXTENDED_BENCHMARKS_ON as _EXTENDED_ON
+
+    if _EXTENDED_ON:
+        _BENCHMARK_FAMILY_PATTERNS = tuple(
+            dict.fromkeys(
+                _BENCHMARK_FAMILY_PATTERNS
+                + (
+                    "winogrande",
+                    "piqa",
+                    "arc-easy",
+                    "arc-challenge",
+                    "triviaqa",
+                    "naturalquestions",
+                )
+            )
+        )
+except Exception:
+    pass
+
 # A score at or above this threshold is considered relevant enough to pass to
 # the downstream pipeline. If too few papers meet the threshold, we keep the
 # best few retrieved papers rather than returning nothing.

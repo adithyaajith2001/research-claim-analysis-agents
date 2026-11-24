@@ -55,6 +55,7 @@ from config import (
     SECONDS_BETWEEN_CALLS,
     MAX_RETRIES,
     VALIDATED_BENCHMARKS,
+    ACTIVE_BENCHMARK_ALIASES,
     EXTRACTION_MAX_CLAIMS_PER_CONTEXT,
 )
 
@@ -561,6 +562,16 @@ def _normalize_benchmark_text(text):
 
     # Collapse repeated whitespace.
     normalized = re.sub(r"\s+", " ", normalized)
+
+    # Short table headings (WinoG, Arc-e ...) become the full benchmark name.
+    # Empty unless the wider benchmark set is switched on.
+    for alias, full_name in ACTIVE_BENCHMARK_ALIASES.items():
+        normalized = re.sub(
+            rf"(?<![\w-]){re.escape(alias)}(?![\w-])",
+            full_name,
+            normalized,
+            flags=re.IGNORECASE,
+        )
 
     return normalized.strip()
 
@@ -1838,10 +1849,17 @@ def _match_header_columns_by_position(
     data_headers = tokens[-count:]
     wanted = re.sub(r"[^a-z0-9]", "", str(benchmark or "").lower())
 
+    def _header_key(token):
+        # A short heading such as "WinoG" counts as its full name.
+        full = ACTIVE_BENCHMARK_ALIASES.get(
+            re.sub(r"[\u2010-\u2015\u2212]", "-", token.lower())
+        )
+        return re.sub(r"[^a-z0-9]", "", (full or token).lower())
+
     positions = [
         index
         for index, token in enumerate(data_headers)
-        if re.sub(r"[^a-z0-9]", "", token.lower()) == wanted
+        if _header_key(token) == wanted
     ]
 
     if len(positions) != 1:

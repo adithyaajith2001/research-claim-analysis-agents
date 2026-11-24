@@ -232,3 +232,44 @@ export async function uploadPaper(file) {
     throw friendlyError(error);
   }
 }
+
+
+// ------------------------------------------------------------
+// Shared (read-only) reports
+// ------------------------------------------------------------
+
+export async function createShare(analysis) {
+  try {
+    const response = await axios.post(
+      `${API_BASE_URL}/api/share`,
+      { analysis },
+      { timeout: 30000, maxBodyLength: Infinity }
+    );
+    return response.data.token;
+  } catch (error) {
+    throw friendlyError(error);
+  }
+}
+
+export async function getShared(token) {
+  try {
+    const response = await axios.get(
+      `${API_BASE_URL}/api/share/${encodeURIComponent(token)}`,
+      { timeout: 30000 }
+    );
+    return response.data.analysis;
+  } catch (error) {
+    throw friendlyError(error);
+  }
+}
+
+export async function deleteShare(token) {
+  try {
+    await axios.delete(
+      `${API_BASE_URL}/api/share/${encodeURIComponent(token)}`,
+      { timeout: 15000 }
+    );
+  } catch (error) {
+    throw friendlyError(error);
+  }
+}
