@@ -130,7 +130,10 @@ export function formatValue(claim) {
 
   const isScore = String(claim?.value_type || "").includes("accuracy");
 
-  return isScore ? `${value}%` : String(value);
+  // Whole numbers keep one decimal ("16.0%") so they match the claim text.
+  const shown = Number.isInteger(value) ? value.toFixed(1) : String(value);
+
+  return isScore ? `${shown}%` : String(value);
 }
 
 

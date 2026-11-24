@@ -1,0 +1,7 @@
+# Extra queries for Claude / non-Mistral families. These have NOT been run yet:
+# run them, label the output, and record what happens in docs/TEST_RESULTS.md.
+MMLU accuracy of Claude 3 Opus
+GSM8K accuracy of Claude 3 Haiku
+HumanEval score of Claude 3.5 Sonnet
+MMLU accuracy of Qwen2 72B
+GSM8K accuracy of Llama 3 8B
