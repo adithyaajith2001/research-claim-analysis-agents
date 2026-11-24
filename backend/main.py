@@ -920,6 +920,49 @@ def start_job(
 MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 
 
+def _looks_like_authors(line):
+    """Author lines have several commas, an email, 'and', or footnote marks."""
+    return (
+        line.count(",") >= 2
+        or "@" in line
+        or re.search(r"\band\b", line, re.I) is not None and line.count(" ") >= 3 and line[:1].isupper() and "," in line
+        or re.search(r"[∗†‡*]", line) is not None
+        or re.search(r"\b(team|university|institute|deepmind|openai|google|microsoft|anthropic)\b", line, re.I) is not None
+    )
+
+
+def _guess_title(text, pdf_bytes):
+    """The PDF's own title, else the first lines up to the author line."""
+
+    try:
+        from io import BytesIO
+        from PyPDF2 import PdfReader
+
+        meta = PdfReader(BytesIO(pdf_bytes)).metadata
+        meta_title = " ".join(str(getattr(meta, "title", "") or "").split())
+        if 3 <= len(meta_title) <= 200 and meta_title.lower() not in ("untitled", "microsoft word"):
+            return meta_title
+    except Exception:
+        pass
+
+    lines = []
+    for raw in text.splitlines()[:15]:
+        line = " ".join(raw.split())
+        if not line:
+            continue
+        low = line.lower()
+        if low.startswith(("arxiv", "http", "preprint", "under review", "published as")):
+            continue
+        if _looks_like_authors(line) or low in ("abstract",):
+            break
+        lines.append(line)
+        if len(lines) == 3:
+            break
+
+    title = " ".join(lines).strip()
+    return title if 3 <= len(title) <= 220 else ""
+
+
 def _paper_from_pdf(pdf_bytes, filename):
     """Read an uploaded PDF into the paper shape the pipeline expects."""
 
@@ -940,13 +983,7 @@ def _paper_from_pdf(pdf_bytes, filename):
     base = os.path.splitext(os.path.basename(filename or "paper"))[0]
     base = re.sub(r"[_-]+", " ", base).strip() or "Uploaded paper"
 
-    # The title is usually the first reasonable-looking line.
-    title = base
-    for line in text.splitlines()[:12]:
-        line = " ".join(line.split())
-        if 15 <= len(line) <= 200 and not line.lower().startswith(("arxiv", "http", "preprint")):
-            title = line
-            break
+    title = _guess_title(text, pdf_bytes) or base
 
     abstract = ""
     match = re.search(r"abstract[\s:.\-—]*(.{200,2500}?)(?:\n\s*(?:1\.?\s*)?introduction|\Z)", text, re.I | re.S)
