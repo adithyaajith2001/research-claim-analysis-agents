@@ -951,6 +951,9 @@ def _guess_title(text, pdf_bytes):
         if not line:
             continue
         low = line.lower()
+        # The PDF reader adds marker lines such as "--- Page 1 ---".
+        if re.fullmatch(r"[-=_\s]*page\s*\d+(\s*of\s*\d+)?[-=_\s]*", low):
+            continue
         if low.startswith(("arxiv", "http", "preprint", "under review", "published as")):
             continue
         if _looks_like_authors(line) or low in ("abstract",):
