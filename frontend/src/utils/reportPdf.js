@@ -12,6 +12,7 @@ import {
   sourceCount,
   shortAuthors,
   SINGLE_SOURCE_NOTE,
+  capNote,
   isSubsetClaim,
   SUBSET_NOTE
 } from "./reportHelpers";
@@ -126,6 +127,9 @@ export function downloadReportPdf(analysisData) {
     paragraph(info.text);
     if (comparisons.length === 0 && sourceCount(claims) <= 1) {
       paragraph(SINGLE_SOURCE_NOTE, 10, MUTED);
+    }
+    if (capNote(data)) {
+      paragraph(capNote(data), 10, MUTED);
     }
   }
 

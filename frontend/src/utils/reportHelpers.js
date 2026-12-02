@@ -163,6 +163,13 @@ export function sourceCount(claims) {
   return new Set((claims || []).map((claim) => claim.paper_id ?? claim.paper_title)).size;
 }
 
+// Text shown when the backend held a single-source score below High.
+export function capNote(data) {
+  const raw = Number(data?.confidenceUncapped);
+  if (!data?.confidenceCapped || !Number.isFinite(raw)) return "";
+  return `Held at Medium: the parts add up to ${raw.toFixed(1)}, but no second paper confirms this result, so it cannot be rated High.`;
+}
+
 export const SINGLE_SOURCE_NOTE =
   "Single source: these results come from one paper and were not confirmed by another paper, so treat the score as provisional.";
 

@@ -135,7 +135,7 @@ from contradiction_agent import (
 # CONFIDENCE AGGREGATION
 # ============================================================
 
-from confidence_scoring import calculate_confidence
+from confidence_scoring import calculate_confidence, is_corroborated
 from query_model import extract_query_models, claim_matches_any
 
 
@@ -1648,6 +1648,10 @@ def run_pipeline(
                 skeptic_average,
                 2
             ),
+
+            corroborated=is_corroborated(
+                contradiction_results
+            ),
         )
 
         print(
@@ -1715,6 +1719,15 @@ def run_pipeline(
 
                 "breakdown":
                     confidence_result.breakdown,
+
+                "corroborated":
+                    confidence_result.corroborated,
+
+                "single_source_cap":
+                    confidence_result.capped,
+
+                "uncapped_score":
+                    confidence_result.uncapped_score,
             },
         }
 

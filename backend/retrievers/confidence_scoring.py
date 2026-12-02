@@ -27,11 +27,30 @@ WEIGHTS = {
 }
 
 
+# A result that no second paper confirms can be at most Medium.
+# The score is held just under the High threshold so the number and the
+# label never disagree; the uncapped score is kept for transparency.
+HIGH_THRESHOLD = 8.0
+MEDIUM_THRESHOLD = 6.0
+SINGLE_SOURCE_MAX_SCORE = 7.9
+
+
 @dataclass
 class ConfidenceResult:
     overall_score: float
     confidence_level: str
     breakdown: dict
+    corroborated: bool = True
+    capped: bool = False
+    uncapped_score: float = None
+
+
+def is_corroborated(contradiction_results) -> bool:
+    """True when at least one other paper agrees with the result."""
+    return any(
+        (item or {}).get("relation_type") == "Agrees"
+        for item in (contradiction_results or [])
+    )
 
 
 def calculate_confidence(
@@ -39,6 +58,7 @@ def calculate_confidence(
     verification_score: float,
     contradiction_score: float,
     skeptic_score: float,
+    corroborated: bool = True,
 ):
     """
     Parameters
@@ -57,6 +77,10 @@ def calculate_confidence(
         Output of Skeptic Agent (0-10)
         Higher means stronger resistance to skeptical checks.
 
+    corroborated : bool
+        False when no second paper agrees with the result. Such a
+        result is capped at Medium (score at most 7.9).
+
     Returns
     -------
     ConfidenceResult
@@ -70,11 +94,17 @@ def calculate_confidence(
     )
 
     overall = round(overall, 2)
+    uncapped = overall
+    capped = False
 
-    if overall >= 8:
+    if not corroborated and overall >= HIGH_THRESHOLD:
+        overall = SINGLE_SOURCE_MAX_SCORE
+        capped = True
+
+    if overall >= HIGH_THRESHOLD:
         level = "High"
 
-    elif overall >= 6:
+    elif overall >= MEDIUM_THRESHOLD:
         level = "Medium"
 
     else:
@@ -89,6 +119,9 @@ def calculate_confidence(
             "Contradiction": contradiction_score,
             "Skeptic": skeptic_score,
         },
+        corroborated=corroborated,
+        capped=capped,
+        uncapped_score=uncapped,
     )
 
 

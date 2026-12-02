@@ -18,6 +18,7 @@ import {
   sourceCount,
   shortAuthors,
   SINGLE_SOURCE_NOTE,
+  capNote,
   isSubsetClaim,
   SUBSET_NOTE
 } from "../utils/reportHelpers";
@@ -648,6 +649,10 @@ function Dashboard({ sharedData = null }) {
                 sourceCount(claims) <= 1 && (
                   <p className="rc-single-source">{SINGLE_SOURCE_NOTE}</p>
                 )}
+
+              {capNote(analysisData) && (
+                <p className="rc-single-source">{capNote(analysisData)}</p>
+              )}
 
               <div className="db-chips">
                 <span className="db-chip">
