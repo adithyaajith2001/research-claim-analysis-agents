@@ -477,39 +477,103 @@ def calculate_skeptic_score(
     )
 
 
+# Score each comparison pair contributes, by evidence-weighted severity.
+PAIR_SCORES = {
+    "Agrees": 10.0,
+    "Low": 6.0,      # a contradiction where one side's evidence is weak
+    "Medium": 3.0,
+    "High": 0.0,
+}
+
+STRONG_EVIDENCE = 7.0
+WEAK_EVIDENCE = 5.0
+
+
+def evidence_weighted_severity(
+    relation_type: str,
+    severity: str,
+    strength_a,
+    strength_b,
+) -> str:
+    """
+    FR8: how much a contradiction matters depends on how strong the evidence
+    on each side is.
+
+    - Both sides strong (7+): a Medium gap is raised to High.
+    - Either side weak (under 5): the severity is lowered one level.
+    Agreements are returned unchanged.
+    """
+    if relation_type != "Contradicts":
+        return "Agrees" if relation_type == "Agrees" else severity
+
+    try:
+        a, b = float(strength_a), float(strength_b)
+    except (TypeError, ValueError):
+        return severity
+
+    if min(a, b) < WEAK_EVIDENCE:
+        return {"High": "Medium", "Medium": "Low"}.get(severity, severity)
+    if a >= STRONG_EVIDENCE and b >= STRONG_EVIDENCE and severity == "Medium":
+        return "High"
+    return severity
+
+
+def apply_evidence_weights(
+    contradiction_results: list,
+    claim_results: list,
+) -> list:
+    """Add evidence_weight and evidence_weighted_severity to every pair."""
+    strength = {
+        item.get("claim_id"): item.get("evidence_strength_score")
+        for item in claim_results or []
+    }
+    for pair in contradiction_results or []:
+        a = strength.get(pair.get("claim_a_id"))
+        b = strength.get(pair.get("claim_b_id"))
+        known = [float(x) for x in (a, b) if isinstance(x, (int, float))]
+        pair["evidence_strength_a"] = a
+        pair["evidence_strength_b"] = b
+        pair["evidence_weight"] = round(sum(known) / len(known), 2) if known else 5.0
+        pair["evidence_weighted_severity"] = evidence_weighted_severity(
+            pair.get("relation_type"), pair.get("severity"), a, b
+        )
+    return contradiction_results
+
+
 def calculate_contradiction_confidence(
     contradiction_results: list
 ) -> float:
     """
-    Converts contradiction relationships into a 0 - 10
-    confidence-oriented score.
+    Converts cross-paper comparisons into a 0 - 10 score.
+    Higher score = the papers agree more.
 
-    Higher score = fewer contradictions.
+    Each pair scores by its evidence-weighted severity (PAIR_SCORES), and
+    pairs backed by stronger evidence count more (weight = the average
+    evidence strength of its two claims). Pairs without weights count
+    equally, so older callers get the plain agreement rate.
 
-    When comparable claim pairs exist:
-        Agrees       -> positive
-        Contradicts  -> negative
-
-    When no comparable pairs exist, the score is 5.0 because
-    there is insufficient cross-paper comparison evidence to
-    justify either a high or low contradiction-confidence score.
+    When no comparable pairs exist, the score is 5.0 (neutral): there is
+    nothing to compare.
     """
 
     if not contradiction_results:
         return 5.0
 
-    agrees = sum(
-        1
-        for item in contradiction_results
-        if item.get("relation_type") == "Agrees"
-    )
+    total_weight = 0.0
+    total = 0.0
+    for item in contradiction_results:
+        if item.get("relation_type") == "Agrees":
+            key = "Agrees"
+        else:
+            key = item.get("evidence_weighted_severity") or item.get("severity") or "High"
+            if key == "Agrees":
+                key = "Agrees"
+        pair_score = PAIR_SCORES.get(key, 0.0)
+        weight = float(item.get("evidence_weight") or 5.0)
+        total += pair_score * weight
+        total_weight += weight
 
-    total = len(contradiction_results)
-
-    return round(
-        (agrees / total) * 10,
-        2
-    )
+    return round(total / total_weight, 2) if total_weight else 5.0
 
 
 # ============================================================
@@ -1589,6 +1653,11 @@ def run_pipeline(
                 session,
                 contradiction_results
             )
+        )
+
+        apply_evidence_weights(
+            contradiction_results,
+            all_claim_results,
         )
 
         contradiction_confidence = (
