@@ -941,7 +941,20 @@ function Dashboard({ sharedData = null }) {
                                     Verification {formatScore(claim.verification_score)} / 10
                                     {" · "}
                                     Skeptic {formatScore(claim.skeptic_score)} / 10
+                                    {claim.skeptic?.method === "llm" ? " (reviewed)" : ""}
                                   </p>
+
+                                  {Array.isArray(claim.skeptic?.concerns) &&
+                                    claim.skeptic.concerns.length > 0 && (
+                                      <div>
+                                        <strong>Skeptic's concerns:</strong>
+                                        <ul>
+                                          {claim.skeptic.concerns.map((text) => (
+                                            <li key={text}>{text}</li>
+                                          ))}
+                                        </ul>
+                                      </div>
+                                    )}
 
                                   {owner && (
                                     <button

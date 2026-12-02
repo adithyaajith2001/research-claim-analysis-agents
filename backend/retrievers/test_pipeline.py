@@ -1395,7 +1395,9 @@ def run_pipeline(
                 skeptic_result = (
                     skeptic_agent.analyze_evidence(
                         claim=claim["claim"],
-                        evidence_list=evidence_list
+                        evidence_list=evidence_list,
+                        claim_fields=claim,
+                        client=client,
                     )
                 )
 
