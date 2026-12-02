@@ -170,6 +170,19 @@ export function capNote(data) {
   return `Held at Medium: the parts add up to ${raw.toFixed(1)}, but no second paper confirms this result, so it cannot be rated High.`;
 }
 
+// Text describing the automatic search for a second source, if one ran.
+export function followupNote(data) {
+  const f = data?.followup;
+  if (!f || !f.attempted) return "";
+  if (f.corroborated) {
+    return `Only one paper reported this at first, so the system searched again and found a second paper that agrees (${f.papers_added} more papers checked).`;
+  }
+  if (!f.papers_added) {
+    return "Only one paper reported this, so the system searched again for a second source but found no new papers.";
+  }
+  return `Only one paper reported this, so the system searched again and checked ${f.papers_added} more papers, but none confirmed the result.`;
+}
+
 export const SINGLE_SOURCE_NOTE =
   "Single source: these results come from one paper and were not confirmed by another paper, so treat the score as provisional.";
 

@@ -228,6 +228,7 @@ const Loading = () => {
         confidenceBreakdown: result.confidence?.breakdown || {},
         confidenceCapped: Boolean(result.confidence?.single_source_cap),
         confidenceUncapped: result.confidence?.uncapped_score ?? null,
+        followup: result.followup || null,
         claims: result.claims_extracted,
         claimsExtracted: result.claims_extracted,
         extractedClaims: result.claims,

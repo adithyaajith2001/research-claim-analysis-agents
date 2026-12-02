@@ -468,6 +468,21 @@ CITATION COUNT:
 """
 
 
+SECOND_LOOK_PROMPT = """{original}
+
+SECOND LOOK:
+Your first answer gave {first_score} with this reasoning: "{first_reasoning}".
+The Evidence Verification Agent (deterministic, not an AI model) scored this
+claim {verification_score}/10 and found the value {reported_value} at
+{located_at}. Re-read the evidence. If the number is there and tied to the
+model and benchmark, score it by the rubric. If you still see a real problem,
+keep a low score and say exactly what it is.
+"""
+
+# Scorer and verifier disagree enough to send the claim back once.
+DISAGREEMENT_GAP = 4.0
+
+
 # ============================================================
 # MOCK / TEST SUPPORT
 # ============================================================
@@ -557,6 +572,46 @@ def score_claim(
             raw_response = getattr(response, "text", "") or ""
 
         score, reasoning = parse_scoring_response(raw_response)
+
+        # Agents disagree: verification found the number, the scorer is far
+        # below it. Send the claim back to the scorer once with the facts.
+        try:
+            gap = float(verification_score) - score if verification_score is not None else 0
+        except (TypeError, ValueError):
+            gap = 0
+        if (
+            not (MOCK_MODE or client is None)
+            and located_at
+            and gap > DISAGREEMENT_GAP
+        ):
+            second_prompt = SECOND_LOOK_PROMPT.format(
+                original=prompt,
+                first_score=score,
+                first_reasoning=str(reasoning or "").replace('"', "'")[:400],
+                verification_score=verification_score,
+                reported_value=reported_value,
+                located_at=located_at,
+            )
+            try:
+                second = call_with_retry(
+                    client,
+                    MODEL_NAME,
+                    second_prompt,
+                    {"max_output_tokens": MAX_OUTPUT_TOKENS_SCORING, "temperature": 0.0},
+                )
+                second_score, second_reasoning = parse_scoring_response(
+                    getattr(second, "text", "") or ""
+                )
+                print(f"[info] evidence strength second look: {score} -> {second_score}")
+                reasoning = (
+                    f"{second_reasoning} [Re-checked after disagreeing with "
+                    f"verification; first score was {score:.1f}.]"
+                )
+                score = second_score
+            except Exception as error:
+                if error.__class__.__name__ == "AnalysisCancelled":
+                    raise
+                print(f"[warn] second look failed: {error}")
 
         score, reasoning, adjusted = reconcile_with_verification(
             score, reasoning, located_at, verification_score

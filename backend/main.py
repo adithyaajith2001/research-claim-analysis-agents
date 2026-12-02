@@ -42,7 +42,11 @@ if RETRIEVERS_DIR not in sys.path:
 # IMPORT COMPLETE PIPELINE
 # ============================================================
 
-from test_pipeline import run_pipeline
+from test_pipeline import run_pipeline, run_pipeline_with_followup
+
+# Search again for a second paper when only one reports the result.
+# Set RCAI_FOLLOWUP=off in backend/.env to turn it off (faster runs).
+FOLLOWUP_SEARCH = os.getenv("RCAI_FOLLOWUP", "on").strip().lower() != "off"
 from cancel import AnalysisCancelled, clear_stop, request_stop
 
 
@@ -565,6 +569,7 @@ def build_analysis_response(query, pipeline_output, elapsed_seconds):
         "query_models": result.get("query_models", []),
         "claims_skipped_other_models": result.get("claims_skipped_other_models", 0),
         "skipped_claims": result.get("skipped_claims", []),
+        "followup": result.get("followup"),
     }
 
     print()
@@ -732,12 +737,20 @@ def _run_job(job_id, query, max_results, papers=None):
         clear_stop()
         started = time.perf_counter()
 
-        pipeline_output = run_pipeline(
-            query=query,
-            max_results=max_results,
-            progress_callback=progress,
-            papers_override=papers,
-        )
+        if papers is None and FOLLOWUP_SEARCH:
+            # Searches for a second source when only one paper reports it.
+            pipeline_output = run_pipeline_with_followup(
+                query=query,
+                max_results=max_results,
+                progress_callback=progress,
+            )
+        else:
+            pipeline_output = run_pipeline(
+                query=query,
+                max_results=max_results,
+                progress_callback=progress,
+                papers_override=papers,
+            )
 
         job["result"] = build_analysis_response(
             query,

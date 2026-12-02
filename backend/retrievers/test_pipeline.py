@@ -944,11 +944,16 @@ def run_pipeline(
     max_results: int = 8,
     progress_callback=None,
     papers_override=None,
+    keep_query_filter=False,
 ):
     """
     papers_override: a ready list of paper dicts (for an uploaded PDF).
     When given, no search is made and every claim in the paper is kept,
     because there is no question to filter by.
+
+    keep_query_filter: with papers_override, still keep only claims about the
+    model and benchmark in the query (used by the follow-up search, which
+    passes the papers it already has plus the new ones).
     """
     pipeline_start = time.perf_counter()
 
@@ -1032,7 +1037,11 @@ def run_pipeline(
         # one after another. Nothing here touches the database.
 
         # An uploaded paper has no question, so nothing is filtered out.
-        filter_query = "" if papers_override is not None else query
+        filter_query = (
+            ""
+            if papers_override is not None and not keep_query_filter
+            else query
+        )
         query_models = extract_query_models(filter_query)
         from unified_retriever import UnifiedPaperRetriever
         _find_benchmarks = UnifiedPaperRetriever._find_query_benchmark_targets
@@ -1754,6 +1763,124 @@ def run_pipeline(
     finally:
 
         session.close()
+
+
+# ============================================================
+# FOLLOW-UP: LOOK FOR A SECOND SOURCE
+# ============================================================
+# When the first pass finds the result in only one paper, the agents act on
+# that: the retrieval agent is sent back with a query aimed at papers that
+# report the same model as a baseline, and the whole team re-checks the
+# result with the extra papers. Extraction answers are cached by prompt
+# fingerprint, so papers already read are not sent to Gemini again.
+
+FOLLOWUP_MAX_RESULTS = 8
+
+
+def build_followup_queries(query: str) -> list:
+    """Queries aimed at papers that use the asked model as a baseline."""
+    models = extract_query_models(query)
+    from unified_retriever import UnifiedPaperRetriever
+    benchmarks = list(
+        UnifiedPaperRetriever._find_query_benchmark_targets(query)
+    )
+    if not models or not benchmarks:
+        return []
+    model, benchmark = models[0], benchmarks[0]
+    return [
+        f"{benchmark} accuracy of {model} compared with other models as a baseline",
+    ]
+
+
+def needs_second_source(result: dict) -> bool:
+    confidence = (result or {}).get("confidence") or {}
+    return bool(
+        (result or {}).get("claims")
+        and not confidence.get("corroborated", True)
+    )
+
+
+def run_pipeline_with_followup(
+    query: str,
+    max_results: int = 8,
+    progress_callback=None,
+):
+    """Run the pipeline; if no second paper confirms the result, search again."""
+
+    def scaled(low, high, prefix=""):
+        def callback(stage, percent, message):
+            if progress_callback is None:
+                return
+            progress_callback(
+                stage,
+                low + int((high - low) * percent / 100),
+                prefix + message,
+            )
+        return callback
+
+    first = run_pipeline(
+        query=query,
+        max_results=max_results,
+        progress_callback=scaled(0, 80),
+    )
+
+    followup = {
+        "attempted": False,
+        "query": None,
+        "papers_added": 0,
+        "corroborated": not needs_second_source(first),
+    }
+    first["followup"] = followup
+
+    if not needs_second_source(first):
+        return first
+
+    queries = build_followup_queries(query)
+    if not queries:
+        return first
+
+    followup["attempted"] = True
+    followup["query"] = queries[0]
+    if progress_callback is not None:
+        progress_callback(
+            "retrieval", 82,
+            "Only one paper reports this result: looking for a second source",
+        )
+
+    known_ids = {str(paper.get("id")) for paper in first.get("papers", [])}
+    try:
+        extra = [
+            paper
+            for paper in get_papers_from_retrieval(
+                queries[0], max_results=FOLLOWUP_MAX_RESULTS
+            )
+            if str(paper.get("id")) not in known_ids
+        ]
+    except Exception as error:
+        print(f"[warn] follow-up search failed: {error}")
+        extra = []
+
+    print(f"[follow-up] {len(extra)} new papers from: {queries[0]!r}")
+    if not extra:
+        return first
+
+    second = run_pipeline(
+        query=query,
+        max_results=max_results,
+        progress_callback=scaled(82, 100, "Second-source check: "),
+        papers_override=list(first.get("papers", [])) + extra,
+        keep_query_filter=True,
+    )
+
+    # Keep the better-supported answer; never lose claims found the first time.
+    if len(second.get("claims", [])) < len(first.get("claims", [])):
+        followup["papers_added"] = len(extra)
+        return first
+
+    followup["papers_added"] = len(extra)
+    followup["corroborated"] = not needs_second_source(second)
+    second["followup"] = followup
+    return second
 
 
 # ============================================================
