@@ -62,9 +62,12 @@ Scoring
   lowers the overall score. The verification check, which is not an AI model,
   scored the same rows 9.0 and "Found in paper".
 - With one paper there is nothing to compare, so the cross-paper check is
-  neutral (5.0) and confidence cannot reach High.
-- The "skeptic" check is a keyword search for hedging words. It is a weak
-  signal and says so on the dashboard.
+  neutral (5.0) and confidence is capped at Medium (7.9). The system now
+  searches once more for a second source before giving up.
+- The skeptic is now a language-model review of five fixed questions with
+  reasons (Dec 2026). It sees only the claim's evidence, not the whole
+  paper. If the model call fails it falls back to a whole-word keyword check,
+  which is a weak signal.
 - Results can differ slightly between runs because retrieval returns
   different papers over time. Extraction and scoring use temperature 0.
 

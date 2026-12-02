@@ -19,3 +19,6 @@ uvicorn>=0.29
 PyPDF2>=3.0
 # HTTPS certificate handling used by backend/main.py
 truststore>=0.9
+
+# Offline tests (python -m pytest tests -q, from backend/)
+pytest>=8.0

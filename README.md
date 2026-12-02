@@ -68,9 +68,11 @@ flowchart LR
     R["1. Retrieval<br/>arXiv, Semantic Scholar, CrossRef<br/>plus the model's own paper"] --> E
     E["2. Claim extraction<br/>reads tables and text,<br/>Gemini finds numeric claims"] --> V
     V["3. Verification<br/>does the paper's text<br/>back up the claim?"] --> S
-    S["4. Skeptic<br/>looks for doubtful wording"] --> ES
+    S["4. Skeptic<br/>reviews five reasons to doubt it"] --> ES
     ES["5. Evidence strength<br/>how convincing is it?"] --> C
+    ES -. "disagrees with verification:<br/>second look" .-> ES
     C["6. Cross-paper comparison<br/>do papers agree?"] --> F
+    C -. "only one paper:<br/>search for a second source" .-> R
     F["7. Confidence score<br/>0 to 10, fully explained"]
 ```
 
@@ -79,9 +81,9 @@ flowchart LR
 | **1. Retrieval** | Searches three paper sources at once and also fetches the asked model's own paper directly, so the most important source is never missed. |
 | **2. Claim extraction** | Reads abstracts and full PDFs, including results tables, and uses Google Gemini to pull out numeric benchmark claims. A rule-based validator throws away anything the paper text does not support. |
 | **3. Verification** | Checks each claim against the paper's own sentences. |
-| **4. Skeptic** | A simple keyword check for doubtful or contradicting wording. |
+| **4. Skeptic** | Gemini answers five fixed questions about the claim (is the setting stated, is it the headline score, is it the paper's own number, is it exactly this model, is it hedged) and gives a reason for each concern. Falls back to a whole-word keyword check if the model call fails. |
 | **5. Evidence strength** | Scores how convincing the evidence is using a fixed rubric (clear metric, standard benchmark, released code, and so on). |
-| **6. Cross-paper comparison** | Compares two papers only when they report the **same model on the same benchmark and setting**, so unrelated numbers are never mixed. |
+| **6. Cross-paper comparison** | Compares two papers only when they report the **same model on the same benchmark and setting**, so unrelated numbers are never mixed. A conflict between two strongly supported results counts more than one involving weak evidence. |
 | **7. Confidence** | Combines everything into one score and shows each part. |
 
 ### How the confidence score is built
@@ -94,7 +96,19 @@ flowchart LR
 | Skeptic review | 10% |
 
 **High** is 8 or above, **Medium** is 6 or above, anything lower is **Low**.
-A result from a single paper cannot reach High: High needs a second paper to agree.
+A result from a single paper cannot reach High: High needs a second paper to agree
+(the score is held at 7.9 and the dashboard says so).
+
+### The agents act on each other
+
+- **Second source.** If only one paper reports the result, the retrieval agent
+  is sent back with a query aimed at papers that use the model as a baseline,
+  and the whole team re-checks the result with the extra papers.
+  (`RCAI_FOLLOWUP=off` in `backend/.env` turns this off for faster runs.)
+- **Second look.** If the evidence-strength scorer is more than 4 points below
+  the verification agent, the claim goes back to the scorer once, with the
+  table cell verification found. A "number not shown" judgement that
+  contradicts a 9+ verification is corrected to the rubric's starting point.
 
 ### Built to be trustworthy
 
@@ -134,7 +148,7 @@ Examples to try: `MMLU accuracy of Mistral 7B`, `GSM8K accuracy of Mistral 7B`,
 - Saved reports: a repeated question opens instantly; **Run again** re-checks the papers
 - Dashboard: confidence ring, score breakdown, claims table with sources,
   results left out, cross-paper comparisons, papers analysed
-- Download the report as a PDF
+- Download the report as a PDF or CSV (claims and comparisons, opens in Excel)
 
 ---
 
@@ -162,6 +176,8 @@ The API runs at http://127.0.0.1:8000 (check `/api/health`).
 | `GEMINI_API_KEY` | yes | claim extraction and evidence scoring |
 | `SEMANTIC_SCHOLAR_API_KEY` | recommended | free key from semanticscholar.org/product/api, avoids rate-limit waits |
 | `CORS_ORIGINS` | optional | extra frontend addresses allowed to call the API |
+| `RCAI_FOLLOWUP` | optional | `off` skips the automatic search for a second source |
+| `RCAI_BENCHMARKS` | optional | `extended` also reads WinoGrande, PIQA, ARC, TriviaQA, NaturalQuestions, MBPP |
 
 Never commit your real `.env` file.
 
@@ -178,6 +194,19 @@ Open http://localhost:5173, sign up, and search **"MMLU accuracy of Mistral 7B"*
 On a network that reports a certificate error during `npm install` (Windows
 PowerShell), run `$env:NODE_OPTIONS="--use-system-ca"` once in the same
 terminal first.
+
+---
+
+## Tests
+
+Offline tests (no Gemini key, no network) for the scoring rules, the
+skeptic, the comparison rules, the second-source search and the table
+validator:
+
+```bash
+cd backend
+python -m pytest tests -q
+```
 
 ---
 
@@ -212,11 +241,13 @@ backend/
     llm_utils.py                Gemini calls with retries and saved answers
     test_pipeline.py            run_pipeline(): the whole pipeline
   agents/                       evidence verification and skeptic agents
+  evaluation/                   accuracy labelling, plain-LLM baseline, comparison
+  tests/                        offline pytest suite
 frontend/src/
   pages/                        Home, Analysis, Explore, Dashboard, Account, About, Login, SignUp
   components/                   navbar, footer, loading screen, sign-in popup
   services/                     API client, accounts, search history
-  utils/                        report helpers, PDF export
+  utils/                        report helpers, PDF and CSV export
 docs/
   TEST_RESULTS.md               queries run against the system, compared with the papers
 ```
@@ -232,8 +263,8 @@ We list these openly, because a tool that checks claims should be clear about it
   the extractor does not recognise, can be missed.
 - **Many answers rest on a single paper.** Cross-paper agreement appears only
   when a second retrieved paper reports the same model, benchmark and setting.
-- **The skeptic check is a keyword check**, so a high skeptic score only means
-  no doubtful wording was found.
+- **The skeptic is a language model** reading a short piece of evidence. It
+  can miss problems that need the whole paper, and its keyword fallback is weak.
 - **Accounts are demo-grade.** Passwords are hashed in the browser and history
   is stored per browser. A production version would use server-side
   authentication and a database.
