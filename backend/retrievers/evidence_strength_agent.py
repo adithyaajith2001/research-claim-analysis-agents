@@ -308,6 +308,96 @@ def parse_scoring_response(raw_text: Any) -> Tuple[float, str]:
 
 
 # ============================================================
+# DETERMINISTIC LOCATION OF THE VALUE
+# ============================================================
+
+def _number_tokens(text: str):
+    return re.findall(r"-?\d+(?:\.\d+)?", str(text or ""))
+
+
+def _same_number(a: str, b: str) -> bool:
+    try:
+        return abs(float(a) - float(b)) < 1e-9
+    except (TypeError, ValueError):
+        return False
+
+
+def locate_value_in_evidence(evidence: str, reported_value: Any) -> Optional[str]:
+    """
+    Say where the reported value sits in the evidence, without any LLM.
+
+    Returns e.g. 'row "Mistral 7B", column "MMLU"' for Header:/Row: tables,
+    'the evidence text' when the number appears in prose, or None when the
+    number is not present at all.
+    """
+    numbers = _number_tokens(reported_value)
+    if not numbers:
+        return None
+    value = numbers[0]
+    text = str(evidence or "")
+
+    header_match = re.search(r"(?is)Header:\s*\n(.*?)\n\s*\n?\s*Row:\s*\n(.*)", text)
+    if header_match:
+        headers = [h.strip() for h in header_match.group(1).strip().split("|")]
+        cells = [c.strip() for c in header_match.group(2).strip().splitlines()[0].split("|")]
+        for index, cell in enumerate(cells):
+            if any(_same_number(value, token) for token in _number_tokens(cell)):
+                row_label = cells[0] if cells else ""
+                column = headers[index] if index < len(headers) else f"column {index + 1}"
+                return f'row "{row_label}", column "{column}"'
+
+    if any(_same_number(value, token) for token in _number_tokens(text)):
+        return "the evidence text"
+    return None
+
+
+# Phrases the scorer uses when it wrongly believes the number is missing.
+_MISSING_PHRASES = re.compile(
+    r"not (?:shown|present|visible|found|stated|reported|included)|"
+    r"does not (?:appear|show|contain|include)|missing|misalign|"
+    r"cannot (?:be )?(?:verified|confirmed|see|find)|absent",
+    re.IGNORECASE,
+)
+
+# Below this the scorer has fallen beneath the rubric's own starting anchor.
+RUBRIC_ANCHOR = 6.0
+
+
+def reconcile_with_verification(
+    score: float,
+    reasoning: str,
+    located_at: Optional[str],
+    verification_score: Optional[float],
+) -> Tuple[float, str, bool]:
+    """
+    When the deterministic checks already found the number (and verification
+    scored it 9 or more) but the scorer still says it is missing, the
+    "missing" judgement is wrong. Raise the score back to the rubric anchor.
+
+    Returns (score, reasoning, adjusted).
+    """
+    try:
+        verified = verification_score is not None and float(verification_score) >= 9.0
+    except (TypeError, ValueError):
+        verified = False
+
+    if (
+        verified
+        and located_at
+        and score < RUBRIC_ANCHOR
+        and _MISSING_PHRASES.search(reasoning or "")
+    ):
+        note = (
+            f" [Adjusted from {score:.1f}: the value was found at "
+            f"{located_at} and verification scored it "
+            f"{float(verification_score):.1f}.]"
+        )
+        return RUBRIC_ANCHOR, (reasoning or "").strip() + note, True
+
+    return score, reasoning, False
+
+
+# ============================================================
 # PROMPT
 # ============================================================
 
@@ -360,6 +450,9 @@ VALUE TYPE:
 EVALUATION SETTING:
 {evaluation_setting}
 
+ALREADY CHECKED (deterministic, not an AI model):
+{located_note}
+
 EVIDENCE:
 <EVIDENCE>
 {evidence}
@@ -394,9 +487,15 @@ def score_claim(
     paper_context: str,
     client,
     citation_count=None,
+    verification_score=None,
 ):
     """
     Score one claim and return (score, reasoning).
+
+    verification_score (optional, 0-10) is the Evidence Verification Agent's
+    score for this claim. When it is 9 or more and the value is located in
+    the evidence, a "number not shown" judgement from the scorer is corrected
+    (see reconcile_with_verification).
 
     The 7.5 fallback is retained only for an actual scoring/parsing failure,
     preserving the existing pipeline contract.
@@ -409,7 +508,18 @@ def score_claim(
     value_type = getattr(claim_row, "value_type", "") or ""
     evaluation_setting = getattr(claim_row, "evaluation_setting", "") or ""
 
+    located_at = locate_value_in_evidence(normalized_evidence, reported_value)
+    located_note = (
+        f"The reported value {reported_value} appears in the evidence at "
+        f"{located_at}. Treat the link between the model, the benchmark and "
+        f"this number as established; do not lower the score for the number "
+        f"being missing or misaligned."
+        if located_at
+        else "The reported value was not located automatically; judge from the evidence."
+    )
+
     prompt = SCORING_PROMPT.format(
+        located_note=located_note,
         claim=claim_text,
         benchmark=benchmark,
         reported_value=reported_value,
@@ -447,6 +557,12 @@ def score_claim(
             raw_response = getattr(response, "text", "") or ""
 
         score, reasoning = parse_scoring_response(raw_response)
+
+        score, reasoning, adjusted = reconcile_with_verification(
+            score, reasoning, located_at, verification_score
+        )
+        if adjusted:
+            print(f"[info] evidence strength raised to {score} (value found at {located_at})")
 
         return score, reasoning
 

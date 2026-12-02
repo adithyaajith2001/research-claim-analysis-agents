@@ -1458,6 +1458,10 @@ def run_pipeline(
                                 "citation_count"
                             )
                         ),
+
+                        verification_score=(
+                            verification_score
+                        ),
                     )
                 )
 
