@@ -24,6 +24,7 @@ import {
   SUBSET_NOTE
 } from "../utils/reportHelpers";
 import { downloadReportPdf } from "../utils/reportPdf";
+import { downloadReportCsv } from "../utils/reportCsv";
 import { getSession } from "../services/authService";
 import { getFullReport, getHistory, syncHistory } from "../services/historyService";
 
@@ -552,6 +553,13 @@ function Dashboard({ sharedData = null }) {
               >
                 Download PDF report
               </button>
+              <button
+                type="button"
+                className="rc-button"
+                onClick={() => downloadReportCsv(analysisData)}
+              >
+                Download CSV
+              </button>
               {isShared ? (
                 <button
                   type="button"
@@ -1009,9 +1017,10 @@ function Dashboard({ sharedData = null }) {
                   <ul className="db-cmps">
                     {comparisons.map((item, index) => {
                       const agrees = item.relation_type === "Agrees";
+                      const severity = item.evidence_weighted_severity || item.severity;
                       const tone = agrees
                         ? "high"
-                        : item.severity === "High"
+                        : severity === "High"
                         ? "low"
                         : "medium";
                       const a = Number(item.reported_value_a);
@@ -1040,8 +1049,18 @@ function Dashboard({ sharedData = null }) {
                             <Badge tone={tone}>
                               {agrees
                                 ? "Agrees"
-                                : `Contradicts${item.severity ? ` (${item.severity})` : ""}`}
+                                : `Contradicts${severity ? ` (${severity})` : ""}`}
                             </Badge>
+                            {!agrees &&
+                              item.evidence_weighted_severity &&
+                              item.evidence_weighted_severity !== item.severity && (
+                                <span
+                                  className="rc-tag"
+                                  title="Severity adjusted for how strong the evidence on each side is"
+                                >
+                                  gap alone: {item.severity}
+                                </span>
+                              )}
                           </div>
 
                           <div className="db-cmp-rows">
