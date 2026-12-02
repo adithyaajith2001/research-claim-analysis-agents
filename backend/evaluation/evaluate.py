@@ -19,6 +19,15 @@ Two steps, both run from the backend folder with the backend already running:
    Prints precision, recall, how well the verification step agrees with the
    person, and writes evaluation/report.md.
 
+4. BASELINE  python evaluation/evaluate.py baseline --queries evaluation/queries.txt --out evaluation/baseline.csv
+   Asks Gemini each question directly, with no retrieval and no checking
+   (the "plain LLM" baseline). Needs GEMINI_API_KEY in backend/.env.
+
+5. COMPARE   python evaluation/evaluate.py compare --expected evaluation/expected.csv --baseline evaluation/baseline.csv
+   Runs each question through ResearchClaimAI and compares both systems with
+   the published value written in expected.csv (filled in by a person from
+   the model's own paper). Writes evaluation/comparison.md.
+
 Only labels written by a person are counted. Rows left blank are skipped and
 reported, never guessed.
 """
@@ -138,6 +147,169 @@ def collect(args):
 
     print(f"\nWrote {len(rows)} rows to {args.out}")
     print("Next: fill in the human_correct column, then run the score step.")
+
+
+# ------------------------------------------------------------------
+# baseline: plain LLM, no retrieval, no checking
+# ------------------------------------------------------------------
+
+BASELINE_PROMPT = """Answer from your own knowledge. Question: {query}
+
+Give the number as reported in the model's own paper or technical report.
+If you do not know, say so instead of guessing.
+Return ONLY JSON: {{"value": <number or null>, "paper": "<paper title or null>"}}"""
+
+
+def _first_number(value):
+    import re
+    match = re.search(r"-?\d+(?:\.\d+)?", str(value if value is not None else ""))
+    return float(match.group(0)) if match else None
+
+
+def _gemini_client():
+    import os
+    from dotenv import load_dotenv
+    here = Path(__file__).resolve().parent.parent
+    load_dotenv(here / ".env")
+    load_dotenv(here / "retrievers" / ".env")
+    key = os.environ.get("GEMINI_API_KEY")
+    if not key:
+        sys.exit("GEMINI_API_KEY is not set (backend/.env).")
+    from google import genai
+    return genai.Client(api_key=key)
+
+
+def baseline(args):
+    import json
+    import re
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "retrievers"))
+    from config import MODEL_NAME
+
+    client = _gemini_client()
+    queries = read_queries(args.queries)
+    rows = []
+    for number, query in enumerate(queries, 1):
+        print(f"[{number}/{len(queries)}] {query}")
+        raw = ""
+        try:
+            response = client.models.generate_content(
+                model=args.model or MODEL_NAME,
+                contents=BASELINE_PROMPT.format(query=query),
+                config={"temperature": 0.0, "seed": 42, "max_output_tokens": 256},
+            )
+            raw = (getattr(response, "text", "") or "").strip()
+            match = re.search(r"\{.*\}", raw, re.DOTALL)
+            data = json.loads(match.group(0)) if match else {}
+        except Exception as error:
+            print(f"    failed: {error}")
+            data = {}
+        value = _first_number(data.get("value"))
+        rows.append({
+            "query": query,
+            "baseline_value": "" if value is None else value,
+            "baseline_paper": data.get("paper") or "",
+            "raw_answer": " ".join(raw.split())[:400],
+        })
+        print(f"    {rows[-1]['baseline_value'] or 'no answer'}")
+        time.sleep(1)
+
+    with open(args.out, "w", newline="", encoding="utf-8-sig") as handle:
+        writer = csv.DictWriter(handle, fieldnames=["query", "baseline_value", "baseline_paper", "raw_answer"])
+        writer.writeheader()
+        writer.writerows(rows)
+    print(f"\nWrote {len(rows)} rows to {args.out}")
+
+
+def read_queries(path):
+    return [
+        line.strip()
+        for line in Path(path).read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.startswith("#")
+    ]
+
+
+def judge(answer_values, published, tolerance):
+    """correct / wrong / no answer, for one question."""
+    values = [v for v in answer_values if v is not None]
+    if not values:
+        return "no answer"
+    return "correct" if any(abs(v - published) <= tolerance for v in values) else "wrong"
+
+
+def compare(args):
+    expected = [
+        row for row in read_csv(args.expected)
+        if (row.get("published_value") or "").strip()
+    ]
+    if not expected:
+        sys.exit("expected.csv has no published_value filled in.")
+    base = {row["query"]: row for row in read_csv(args.baseline)} if args.baseline else {}
+
+    rows = []
+    for number, item in enumerate(expected, 1):
+        query = item["query"]
+        published = _first_number(item["published_value"])
+        print(f"[{number}/{len(expected)}] {query} (published {published})")
+
+        try:
+            result = run_query(args.api, query)
+            claims = result.get("claims") or []
+            system_values = [_first_number(c.get("reported_value")) for c in claims]
+            confidence = (result.get("confidence") or {}).get("confidence_level", "")
+        except Exception as error:
+            print(f"    system failed: {error}")
+            system_values, confidence = [], "error"
+
+        base_value = _first_number((base.get(query) or {}).get("baseline_value"))
+        rows.append({
+            "query": query,
+            "published": published,
+            "system_values": ", ".join(f"{v:g}" for v in system_values if v is not None),
+            "system": judge(system_values, published, args.tolerance),
+            "confidence": confidence,
+            "baseline_value": "" if base_value is None else f"{base_value:g}",
+            "baseline": judge([base_value], published, args.tolerance) if base else "not run",
+        })
+        print(f"    system: {rows[-1]['system']}   baseline: {rows[-1]['baseline']}")
+
+    def tally(key):
+        total = len(rows)
+        counts = {name: sum(1 for r in rows if r[key] == name) for name in ("correct", "wrong", "no answer")}
+        low, high = wilson(counts["correct"], total)
+        return counts, total, low, high
+
+    lines = [
+        "# ResearchClaimAI vs plain LLM",
+        "",
+        f"Questions: {len(rows)}. A value counts as correct within {args.tolerance} of the published value.",
+        "",
+        "| System | Correct | Wrong | No answer | Correct rate (95% interval) |",
+        "|---|---|---|---|---|",
+    ]
+    for key, label in (("system", "ResearchClaimAI"), ("baseline", "Plain LLM (no retrieval)")):
+        if key == "baseline" and not base:
+            continue
+        counts, total, low, high = tally(key)
+        lines.append(
+            f"| {label} | {counts['correct']} | {counts['wrong']} | {counts['no answer']} | "
+            f"{pct(counts['correct'] / total)} ({pct(low)} to {pct(high)}) |"
+        )
+    lines += [
+        "",
+        "A wrong answer is worse than no answer: it looks like a fact.",
+        "",
+        "| Question | Published | ResearchClaimAI | Confidence | Plain LLM |",
+        "|---|---|---|---|---|",
+    ]
+    for r in rows:
+        lines.append(
+            f"| {r['query']} | {r['published']:g} | {r['system_values'] or '-'} ({r['system']}) | "
+            f"{r['confidence']} | {r['baseline_value'] or '-'} ({r['baseline']}) |"
+        )
+
+    Path(args.out).write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print("\n".join(lines[:9]))
+    print(f"\nWrote {args.out}")
 
 
 # ------------------------------------------------------------------
@@ -291,6 +463,20 @@ def main():
     s.add_argument("--missed", default="")
     s.add_argument("--out", default="evaluation/report.md")
     s.set_defaults(func=score)
+
+    b = sub.add_parser("baseline", help="ask a plain LLM each question (no retrieval)")
+    b.add_argument("--queries", required=True)
+    b.add_argument("--out", default="evaluation/baseline.csv")
+    b.add_argument("--model", default="")
+    b.set_defaults(func=baseline)
+
+    m = sub.add_parser("compare", help="compare the system and the baseline with published values")
+    m.add_argument("--expected", required=True)
+    m.add_argument("--baseline", default="")
+    m.add_argument("--api", default="http://localhost:8000")
+    m.add_argument("--tolerance", type=float, default=0.05)
+    m.add_argument("--out", default="evaluation/comparison.md")
+    m.set_defaults(func=compare)
 
     args = parser.parse_args()
     args.func(args)

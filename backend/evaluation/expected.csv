@@ -1,0 +1,8 @@
+query,published_value,source
+MMLU accuracy of Mistral 7B,60.1,Mistral 7B paper (checked in TEST_RESULTS.md)
+GSM8K accuracy of Mistral 7B,52.2,Mistral 7B paper (checked in TEST_RESULTS.md)
+HellaSwag accuracy of Mistral 7B,,fill in from the Mistral 7B paper
+HumanEval score of Llama 2 7B,,fill in from the Llama 2 paper
+MMLU accuracy of Llama 2 13B,,fill in from the Llama 2 paper
+MMLU accuracy of Gemma 2 27B,75.2,Gemma 2 paper (checked in TEST_RESULTS.md)
+MMLU accuracy of Mixtral 8x7B,,fill in from the Mixtral paper
