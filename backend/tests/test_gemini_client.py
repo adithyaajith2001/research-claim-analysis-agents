@@ -52,3 +52,16 @@ def test_client_uses_v1beta_by_default(monkeypatch):
     monkeypatch.delenv("GEMINI_API_VERSION", raising=False)
     client = llm_utils.make_gemini_client("test-key")
     assert client._api_client._http_options.api_version == "v1beta"
+
+
+def test_works_with_answer_memory_on(tmp_path, monkeypatch):
+    # The deployed server runs with the answer memory on; the other tests turn it off.
+    monkeypatch.setenv("LLM_CACHE", "on")
+    monkeypatch.setattr(llm_utils, "_CACHE_PATH", str(tmp_path / "cache.jsonl"))
+    monkeypatch.setattr(llm_utils, "_CACHE", {})
+    monkeypatch.setattr(llm_utils, "_CACHE_LOADED", False)
+    client = ModelGate({"gemini-2.5-flash-lite"})
+    first = llm_utils.call_with_retry(client, "gemini-flash-lite-latest", "same prompt", {})
+    second = llm_utils.call_with_retry(client, "gemini-flash-lite-latest", "same prompt", {})
+    assert first.text == second.text == "ok from gemini-2.5-flash-lite"
+    assert getattr(second, "from_cache", False)

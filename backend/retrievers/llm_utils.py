@@ -55,6 +55,29 @@ def _model_not_found(error) -> bool:
     return getattr(error, "code", None) == 404 or "NOT_FOUND" in text
 
 
+# ----------------------------------------------------------------------
+# Answer memory: the same question to Gemini always gets the same answer.
+#
+# A language model can word its answer slightly differently each time, which
+# made the same query give different claims on different runs. Every Gemini
+# answer is stored on disk under a fingerprint of the exact prompt, so an
+# identical prompt (same paper text, same question) is answered from memory.
+# Results are therefore repeatable, and repeat runs are much faster.
+#
+# Delete backend/data/llm_cache.jsonl to start fresh. Set LLM_CACHE=off to
+# turn the memory off.
+# ----------------------------------------------------------------------
+
+_CACHE_PATH = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    "data",
+    "llm_cache.jsonl",
+)
+_CACHE: dict = {}
+_CACHE_LOADED = False
+_CACHE_LOCK = threading.Lock()
+
+
 def _cache_enabled() -> bool:
     return os.environ.get("LLM_CACHE", "on").strip().lower() != "off"
 
