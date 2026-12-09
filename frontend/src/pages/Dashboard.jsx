@@ -25,6 +25,7 @@ import {
 } from "../utils/reportHelpers";
 import { downloadReportPdf } from "../utils/reportPdf";
 import { downloadReportCsv } from "../utils/reportCsv";
+import PaperNetwork from "../components/dashboard/PaperNetwork";
 import { getSession } from "../services/authService";
 import { getFullReport, getHistory, syncHistory } from "../services/historyService";
 
@@ -1005,6 +1006,8 @@ function Dashboard({ sharedData = null }) {
                   Results are only compared when two papers report the same
                   model on the same benchmark and setting.
                 </p>
+
+                <PaperNetwork claims={claims} comparisons={comparisons} />
 
                 {comparisons.length === 0 ? (
                   <div className="rc-notice">
