@@ -5142,6 +5142,118 @@ def _table_baseline_claims(text, focus_models, focus_benchmarks):
     return claims
 
 
+def _table_row_claims(text, focus_models, focus_benchmarks):
+    """
+    Read the asked model's row straight from an ordinary results table:
+
+        Model Modality MMLU HellaSwag ... HumanEval MBPP MATH GSM8K
+        Mistral 7B Pretrained 60.1% 81.3% ... 30.5% 47.5% 13.1% 52.2%
+
+    Gemini sometimes proposes only a few of a wide table's columns (the
+    Mistral 7B HumanEval value was missed this way), so the asked
+    model + benchmark cell is read directly. The column is found by
+    position: the last N header words are the N data columns, with at most
+    three label columns (Model, Modality, ...) before them. Returns raw
+    claims in Gemini's shape; they still go through the normal validation.
+    """
+    if not text or not focus_models or not focus_benchmarks:
+        return []
+
+    wanted = {}
+    for raw in focus_benchmarks:
+        canonical = _canonical_benchmark(raw) or str(raw)
+        wanted[re.sub(r"[^a-z0-9]", "", canonical.lower())] = canonical
+
+    def _model_pattern(model):
+        parts = re.findall(r"[a-z]+|\d+(?:\.\d+)?b?|\d+", str(model).lower())
+        if not parts:
+            return None
+        return re.compile(
+            r"^\W*" + r"[\s\-_]*".join(re.escape(p) for p in parts) + r"(?![\w.])",
+            re.IGNORECASE,
+        )
+
+    models = [(m, _model_pattern(m)) for m in focus_models]
+    models = [(m, p) for m, p in models if p is not None]
+
+    lines = [
+        re.sub(r"\s+", " ", line).strip()
+        for line in str(text).replace("\r", "\n").split("\n")
+    ]
+    number = re.compile(r"(?<![\w.])-?\d+(?:\.\d+)?(?=%?(?![\w.]))")
+
+    claims, seen = [], set()
+    for header_index, header in enumerate(lines):
+        tokens = header.split()
+        if len(tokens) < 3:
+            continue
+        keys = [
+            re.sub(r"[^a-z0-9]", "", (_canonical_benchmark(t) or t).lower())
+            for t in tokens
+        ]
+        hits = [k for k in wanted if keys.count(k) == 1]
+        if not hits:
+            continue
+        # A header line holds words, not measurements.
+        if len(number.findall(header)) > 1:
+            continue
+
+        for row_index in range(header_index + 1, min(header_index + 25, len(lines))):
+            row = lines[row_index]
+            for model, pattern in models:
+                match = pattern.match(row)
+                if not match:
+                    continue
+                rest = row[match.end():]
+                first_number = number.search(rest)
+                label_words = rest[: first_number.start()] if first_number else rest
+                # "Mistral 7B Instruct" is a different model from "Mistral 7B".
+                variant = re.search(
+                    r"(?i)\b(instruct|chat|code|sft|rlhf|dpo|it|v\d+(?:\.\d+)?)\b",
+                    label_words,
+                )
+                if variant and variant.group(1).lower() not in str(model).lower():
+                    continue
+                values = [float(v) for v in number.findall(rest)]
+                labels = len(tokens) - len(values)
+                if len(values) < 2 or not 0 <= labels <= 3:
+                    continue
+                for key in hits:
+                    column = keys.index(key) - labels
+                    if not 0 <= column < len(values):
+                        continue
+                    value = values[column]
+                    dedupe = (model.lower(), key, value)
+                    if dedupe in seen:
+                        continue
+                    seen.add(dedupe)
+                    caption = next(
+                        (
+                            lines[i]
+                            for i in range(header_index - 1, max(header_index - 4, -1), -1)
+                            if lines[i].lower().startswith("table")
+                        ),
+                        "",
+                    )
+                    value_text = f"{value:g}"
+                    claims.append(
+                        {
+                            "claim": f"{model} achieves {value_text} on {wanted[key]}.",
+                            "source_sentence": "\n".join(
+                                ([caption] if caption else []) + [header, row]
+                            ),
+                            "section": "Evaluation",
+                            "claim_type": "performance_claim",
+                            "benchmark_name": wanted[key],
+                            "reported_value": value,
+                            "value_type": "absolute_accuracy",
+                            "model_name": model,
+                            "_table_baseline": True,
+                        }
+                    )
+    return claims
+
+
 def _with_model_hint(context_text, focus_models):
     """
     Tell Gemini which model the user asked about. Comparison tables often
@@ -5712,6 +5824,8 @@ def extract_claims_from_text(
 
     try:
         for raw_claim in _table_baseline_claims(
+            text, focus_models, focus_benchmarks
+        ) + _table_row_claims(
             text, focus_models, focus_benchmarks
         ):
             raw_claim = _normalize_gemini_claim_schema(raw_claim)
