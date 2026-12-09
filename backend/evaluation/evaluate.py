@@ -189,8 +189,9 @@ def _gemini_client():
     key = os.environ.get("GEMINI_API_KEY")
     if not key:
         sys.exit("GEMINI_API_KEY is not set (backend/.env).")
-    from google import genai
-    return genai.Client(api_key=key)
+    sys.path.insert(0, str(here / "retrievers"))
+    from llm_utils import make_gemini_client
+    return make_gemini_client(key)
 
 
 def baseline(args):

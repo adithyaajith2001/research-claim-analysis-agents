@@ -46,6 +46,7 @@ function shapeResult(data, trimmedQuery) {
     query_models: Array.isArray(data.query_models) ? data.query_models : [],
     claims_skipped_other_models: Number(data.claims_skipped_other_models) || 0,
     skipped_claims: Array.isArray(data.skipped_claims) ? data.skipped_claims : [],
+    followup: data.followup && typeof data.followup === "object" ? data.followup : null,
     rawResponse: data,
   };
 }

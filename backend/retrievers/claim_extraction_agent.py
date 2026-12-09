@@ -161,12 +161,9 @@ def get_gemini_client(
     # Create Gemini client
     # --------------------------------------------------------
 
-    from google import genai
+    from llm_utils import make_gemini_client
 
-
-    return genai.Client(
-        api_key=api_key
-    )
+    return make_gemini_client(api_key)
 
 
 # ============================================================

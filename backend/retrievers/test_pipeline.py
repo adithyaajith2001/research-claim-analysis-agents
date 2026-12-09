@@ -78,17 +78,9 @@ else:
             "GEMINI_API_KEY not found - check your .env file."
         )
 
-    from google import genai
-    from google.genai import types
+    from llm_utils import make_gemini_client
 
-    client = genai.Client(
-        api_key=api_key,
-        http_options=types.HttpOptions(
-            client_args={
-                "verify": False
-            }
-        )
-    )
+    client = make_gemini_client(api_key)
 
 
 # ============================================================
@@ -1876,12 +1868,12 @@ def run_pipeline_with_followup(
 ):
     """Run the pipeline; if no second paper confirms the result, search again."""
 
-    def scaled(low, high, prefix=""):
+    def scaled(low, high, prefix="", fixed_stage=None):
         def callback(stage, percent, message):
             if progress_callback is None:
                 return
             progress_callback(
-                stage,
+                fixed_stage or stage,
                 low + int((high - low) * percent / 100),
                 prefix + message,
             )
@@ -1911,8 +1903,10 @@ def run_pipeline_with_followup(
     followup["attempted"] = True
     followup["query"] = queries[0]
     if progress_callback is not None:
+        # Shown on the "Compare Papers" step: this is the comparison
+        # agent asking retrieval for more papers.
         progress_callback(
-            "retrieval", 82,
+            "contradictions", 82,
             "Only one paper reports this result: looking for a second source",
         )
 
@@ -1936,7 +1930,9 @@ def run_pipeline_with_followup(
     second = run_pipeline(
         query=query,
         max_results=max_results,
-        progress_callback=scaled(82, 100, "Second-source check: "),
+        progress_callback=scaled(
+            82, 100, "Second-source check: ", fixed_stage="contradictions"
+        ),
         papers_override=list(first.get("papers", [])) + extra,
         keep_query_filter=True,
     )

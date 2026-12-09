@@ -14,26 +14,45 @@ from types import SimpleNamespace
 from google.genai.errors import ClientError, ServerError
 
 # ----------------------------------------------------------------------
-# Answer memory: the same question to Gemini always gets the same answer.
+# One place to create the Gemini client and pick the model.
 #
-# A language model can word its answer slightly differently each time, which
-# made the same query give different claims on different runs. Every Gemini
-# answer is stored on disk under a fingerprint of the exact prompt, so an
-# identical prompt (same paper text, same question) is answered from memory.
-# Results are therefore repeatable, and repeat runs are much faster.
-#
-# Delete backend/data/llm_cache.jsonl to start fresh. Set LLM_CACHE=off to
-# turn the memory off.
+# Newer google-genai versions default to API version "v1", which does not
+# serve the "-latest" model aliases (calls failed with 404 NOT_FOUND on the
+# deployed server). The client is pinned to GEMINI_API_VERSION (default
+# v1beta), the model can be set with GEMINI_MODEL, and if a model is not
+# found the next one in FALLBACK_MODELS is tried and remembered.
 # ----------------------------------------------------------------------
 
-_CACHE_PATH = os.path.join(
-    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-    "data",
-    "llm_cache.jsonl",
-)
-_CACHE: dict = {}
-_CACHE_LOADED = False
-_CACHE_LOCK = threading.Lock()
+FALLBACK_MODELS = [
+    "gemini-flash-lite-latest",
+    "gemini-2.5-flash-lite",
+    "gemini-flash-latest",
+    "gemini-2.5-flash",
+]
+_MODEL_OVERRIDE = {}  # requested model -> model that actually works
+
+
+def make_gemini_client(api_key: str):
+    from google import genai
+    from google.genai import types
+
+    client_args = {}
+    # Only for a laptop behind a TLS-intercepting network; never on a server.
+    if os.environ.get("GEMINI_INSECURE_SSL", "").strip() == "1":
+        client_args["verify"] = False
+
+    return genai.Client(
+        api_key=api_key,
+        http_options=types.HttpOptions(
+            api_version=os.environ.get("GEMINI_API_VERSION", "v1beta"),
+            client_args=client_args or None,
+        ),
+    )
+
+
+def _model_not_found(error) -> bool:
+    text = str(error)
+    return getattr(error, "code", None) == 404 or "NOT_FOUND" in text
 
 
 def _cache_enabled() -> bool:
@@ -109,7 +128,13 @@ def call_with_retry(
         if cached is not None:
             return SimpleNamespace(text=cached, from_cache=True)
 
-    for attempt in range(1, max_attempts + 1):
+    requested = model
+    model = _MODEL_OVERRIDE.get(requested, requested)
+    tried_models = {model}
+
+    attempt = 0
+    while attempt < max_attempts:
+        attempt += 1
         check_cancelled()
 
         try:
@@ -118,6 +143,9 @@ def call_with_retry(
                 contents=contents,
                 config=config,
             )
+            if model != requested and _MODEL_OVERRIDE.get(requested) != model:
+                _MODEL_OVERRIDE[requested] = model
+                print(f"[info] Gemini model {requested!r} not available; using {model!r}")
 
             text = getattr(response, "text", None)
             if use_cache and key and isinstance(text, str) and text.strip():
@@ -142,6 +170,20 @@ def call_with_retry(
             time.sleep(wait_seconds)
 
         except ClientError as error:
+            # 404 = this model name is not served for this key/API version:
+            # switch to the next model without using up an attempt.
+            if _model_not_found(error):
+                candidate = next(
+                    (m for m in FALLBACK_MODELS if m not in tried_models), None
+                )
+                if candidate is None:
+                    raise
+                print(f"[warn] Gemini model {model!r} not found; trying {candidate!r}")
+                tried_models.add(candidate)
+                model = candidate
+                attempt -= 1
+                continue
+
             # 429 = rate limit (easy to hit on a free-tier key). Wait and retry.
             if getattr(error, "code", None) != 429 or attempt == max_attempts:
                 raise

@@ -96,7 +96,9 @@ DOMAIN_SEARCH_KEYWORDS = [
 # WHY small chunk sizes: you're on the Gemini free tier, so every call to
 # gemini-flash-lite counts against your per-minute/per-day quota. Since this
 # domain's claims live mostly in abstracts (short), we don't need big chunks.
-MODEL_NAME = "gemini-flash-lite-latest"
+import os as _os
+# Override with GEMINI_MODEL in backend/.env (e.g. gemini-2.5-flash-lite).
+MODEL_NAME = _os.environ.get("GEMINI_MODEL", "").strip() or "gemini-flash-lite-latest"
 MAX_OUTPUT_TOKENS_EXTRACTION = 4096
 MAX_OUTPUT_TOKENS_SCORING = 512
 SECONDS_BETWEEN_CALLS = 2  # rate-limit spacing, tune down if your quota allows
