@@ -68,18 +68,7 @@ app = FastAPI(
 # CORS
 # ============================================================
 
-app.add_middleware(
-    CORSMiddleware,
-    # Extra allowed sites can be added with CORS_ORIGINS="https://a.com,https://b.com"
-    allow_origins=[
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-        *[o.strip() for o in os.environ.get("CORS_ORIGINS", "").split(",") if o.strip()],
-    ],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+# (set up below, after the sign-in check, so it wraps every response)
 
 
 # ============================================================
@@ -153,6 +142,24 @@ async def require_sign_in(request: Request, call_next):
     return await call_next(request)
 
 
+# CORS is added last so it is the outermost layer: even a "please sign in"
+# (401) answer carries the CORS headers and the browser can read it.
+app.add_middleware(
+    CORSMiddleware,
+    # Extra allowed sites: CORS_ORIGINS="https://a.com,https://b.com"
+    # or a pattern, e.g. CORS_ORIGIN_REGEX="https://.*\\.vercel\\.app"
+    allow_origins=[
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        *[o.strip().rstrip("/") for o in os.environ.get("CORS_ORIGINS", "").split(",") if o.strip()],
+    ],
+    allow_origin_regex=os.environ.get("CORS_ORIGIN_REGEX") or None,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
 def _signed_in_email(request: Request, claimed_email: str = "") -> str:
     """The account the request is for. With sign-in on, it must be the caller's."""
     user = getattr(request.state, "user", None)
@@ -191,7 +198,7 @@ class LoginRequest(BaseModel):
     password: str
 
 
-class GoogleLoginRequest(BaseModel):
+class FirebaseLoginRequest(BaseModel):
     id_token: str
 
 
@@ -217,9 +224,15 @@ def auth_login(body: LoginRequest):
     return _auth_call(accounts.login, body.email, body.password)
 
 
+@app.post("/api/auth/firebase")
+def auth_firebase(body: FirebaseLoginRequest):
+    """Email/password or Google sign-in done with Firebase in the browser."""
+    return _auth_call(accounts.firebase_login, body.id_token)
+
+
 @app.post("/api/auth/google")
-def auth_google(body: GoogleLoginRequest):
-    return _auth_call(accounts.google_login, body.id_token)
+def auth_google(body: FirebaseLoginRequest):
+    return _auth_call(accounts.firebase_login, body.id_token)
 
 
 @app.get("/api/auth/me")

@@ -66,3 +66,30 @@ def test_daily_limit(client, monkeypatch):
     with pytest.raises(auth.AuthError) as error:
         auth.use_quota("a@example.com")
     assert error.value.status == 429
+
+
+def test_firebase_token_is_verified(client, monkeypatch):
+    from google.oauth2 import id_token as google_id_token
+
+    def fake_verify(token, request, audience):
+        if token != "good":
+            raise ValueError("bad token")
+        return {"email": "C@Example.com", "name": "C", "firebase": {"sign_in_provider": "password"}}
+
+    monkeypatch.setattr(google_id_token, "verify_firebase_token", fake_verify)
+    assert client.post("/api/auth/firebase", json={"id_token": "bad"}).status_code == 401
+    response = client.post("/api/auth/firebase", json={"id_token": "good"})
+    assert response.status_code == 200
+    assert response.json()["email"] == "c@example.com"
+    headers = {"Authorization": f"Bearer {response.json()['token']}"}
+    assert client.get("/api/history", headers=headers).status_code == 200
+
+
+def test_google_needs_verified_email(client, monkeypatch):
+    from google.oauth2 import id_token as google_id_token
+    monkeypatch.setattr(
+        google_id_token, "verify_firebase_token",
+        lambda t, r, audience: {"email": "d@example.com", "email_verified": False,
+                                "firebase": {"sign_in_provider": "google.com"}},
+    )
+    assert client.post("/api/auth/firebase", json={"id_token": "x"}).status_code == 401

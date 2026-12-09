@@ -85,19 +85,33 @@ def source_text_of(claim):
     return " ".join(str(first.get("evidence", "")).split())
 
 
+def _headers():
+    # With sign-in on, either run the backend with RCAI_AUTH=off (local) or
+    # put a token from the browser (localStorage "loggedInUser".token) in RCAI_TOKEN.
+    import os
+    token = os.environ.get("RCAI_TOKEN", "").strip()
+    return {"Authorization": f"Bearer {token}"} if token else {}
+
+
 def run_query(api, query, timeout_s=900):
     start = requests.post(
         f"{api}/api/jobs",
         json={"query": query, "max_results": 5, "refresh": True, "restart": False},
+        headers=_headers(),
         timeout=60,
     )
+    if start.status_code == 401:
+        sys.exit(
+            "The backend needs sign-in. Start it with RCAI_AUTH=off in backend/.env "
+            "for evaluation runs, or set RCAI_TOKEN."
+        )
     start.raise_for_status()
     job_id = start.json()["job_id"]
 
     began = time.time()
     while time.time() - began < timeout_s:
         time.sleep(3)
-        job = requests.get(f"{api}/api/jobs/{job_id}", timeout=30).json()
+        job = requests.get(f"{api}/api/jobs/{job_id}", headers=_headers(), timeout=30).json()
         if job["status"] == "done":
             return job["result"]
         if job["status"] in ("error", "cancelled"):
