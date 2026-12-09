@@ -12,7 +12,11 @@ reviewed or reverted on its own.
 | 5 | Evidence-weighted contradiction severity (FR8) used in the agreement score | `test_pipeline.py`, dashboard | FR8 was listed as not implemented |
 | 6 | CSV export of claims and comparisons | `frontend/src/utils/reportCsv.js`, dashboard | Promised in the data-flow diagram |
 | 7 | Plain-LLM baseline and compare step | `backend/evaluation/` | A system paper needs "ours vs baseline" |
-| 8 | Offline pytest suite (29 tests) | `backend/tests/` | Testing and validation section |
+| 8 | Offline pytest suite | `backend/tests/` | Testing and validation section |
+| 9 | Server-side sign-in check: Firebase tokens verified by the backend, signed session tokens, history only for its owner, 20 new analyses per account per day | `backend/auth.py`, `main.py`, `authService.js` | Needed before the site is public: otherwise anyone could spend the Gemini key or read another account's history |
+| 10 | Direct reader for the asked model's row in wide results tables | `claim_extraction_agent.py` | Recovers values Gemini skips; the Mistral 7B HumanEval 30.5 is now found even if Gemini proposes nothing |
+| 11 | Paper network on the comparisons tab | `components/dashboard/PaperNetwork.jsx` | The promised citation graph, drawn from the report's own comparisons |
+| 12 | Deployment: `render.yaml`, `frontend/vercel.json`, `docs/DEPLOY.md` | | Render (backend) + Vercel (frontend), free plans |
 
 ## What still needs a live run (needs your Gemini key)
 
@@ -25,9 +29,11 @@ These were checked offline with a fake Gemini client only.
    (see `backend/evaluation/README.md`).
 3. Fill rows 3 to 5 of `docs/TEST_RESULTS.md`.
 4. Try `RCAI_BENCHMARKS=extended` on the Mistral 7B paper.
-5. Look for the missed Mistral HumanEval value (30.5). The table validator
-   accepts it (see `tests/test_extraction_rules.py`), so the loss happens
-   earlier: chunking or Gemini's proposals.
+5. Check that `HumanEval score of Mistral 7B` now returns 30.5 (the new
+   table-row reader; tested offline on a copy of the paper's table layout,
+   not on the real PDF text).
+6. Turn on Email/Password in the Firebase console, then sign up again:
+   accounts made before this change were stored only in the browser.
 
 ## Effect on speed and on earlier results
 

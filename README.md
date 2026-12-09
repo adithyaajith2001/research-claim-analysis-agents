@@ -149,6 +149,7 @@ Examples to try: `MMLU accuracy of Mistral 7B`, `GSM8K accuracy of Mistral 7B`,
 - Dashboard: confidence ring, score breakdown, claims table with sources,
   results left out, cross-paper comparisons, papers analysed
 - Download the report as a PDF or CSV (claims and comparisons, opens in Excel)
+- Paper network: which papers report the result, and whether they agree
 
 ---
 
@@ -177,6 +178,8 @@ The API runs at http://127.0.0.1:8000 (check `/api/health`).
 | `SEMANTIC_SCHOLAR_API_KEY` | recommended | free key from semanticscholar.org/product/api, avoids rate-limit waits |
 | `CORS_ORIGINS` | optional | extra frontend addresses allowed to call the API |
 | `RCAI_FOLLOWUP` | optional | `off` skips the automatic search for a second source |
+| `RCAI_AUTH` | optional | `off` turns sign-in checks off (local evaluation scripts) |
+| `RCAI_DAILY_LIMIT` | optional | new analyses per account per day (default 20) |
 | `RCAI_BENCHMARKS` | optional | `extended` also reads WinoGrande, PIQA, ARC, TriviaQA, NaturalQuestions, MBPP |
 
 Never commit your real `.env` file.
@@ -190,6 +193,13 @@ npm run dev
 ```
 
 Open http://localhost:5173, sign up, and search **"MMLU accuracy of Mistral 7B"**.
+
+Sign-in uses Firebase (email/password and Google); the backend verifies
+every sign-in with Google and accepts API calls only from signed-in users.
+If Email/Password is not switched on in the Firebase console, accounts are
+kept by the backend instead (`backend/data/users.json`).
+
+**Deploying:** see [`docs/DEPLOY.md`](docs/DEPLOY.md) (Render + Vercel, free plans).
 
 On a network that reports a certificate error during `npm install` (Windows
 PowerShell), run `$env:NODE_OPTIONS="--use-system-ca"` once in the same
@@ -265,9 +275,10 @@ We list these openly, because a tool that checks claims should be clear about it
   when a second retrieved paper reports the same model, benchmark and setting.
 - **The skeptic is a language model** reading a short piece of evidence. It
   can miss problems that need the whole paper, and its keyword fallback is weak.
-- **Accounts are demo-grade.** Passwords are hashed in the browser and history
-  is stored per browser. A production version would use server-side
-  authentication and a database.
+- **Storage is files, not a database.** History, saved reports and share
+  links are JSON files in `backend/data/`. On a host that wipes its disk on
+  restart (Render's free plan) they reset; accounts live in Firebase and
+  are not affected.
 - **Results are a research aid.** Always confirm important numbers in the
   original paper.
 
