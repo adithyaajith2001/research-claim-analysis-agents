@@ -1,3 +1,5 @@
+import { API_BASE_URL, authHeaders } from "./authService";
+
 // Search history, kept separately for every signed-in account.
 //
 // The backend is the source of truth: every finished analysis is saved
@@ -11,15 +13,16 @@ const FULL_REPORTS_KEPT = 3; // newest reports also kept whole in the browser
 
 // History is saved on the backend per account email. If the backend is
 // unreachable the browser copy keeps working on its own.
-const API_BASE_URL =
-  import.meta.env.VITE_API_URL || "http://localhost:8000";
 
 const apiHistoryUrl = (email, extra = "") =>
   `${API_BASE_URL}/api/history?email=${encodeURIComponent(email)}${extra}`;
 
 const sendQuietly = (url, options) => {
   try {
-    fetch(url, options).catch(() => {});
+    fetch(url, {
+      ...options,
+      headers: { ...(options?.headers || {}), ...authHeaders() }
+    }).catch(() => {});
   } catch {
     /* backend not reachable: the browser copy still works */
   }
@@ -119,7 +122,9 @@ export async function getFullReport(email, entry) {
   if (!email || !entry?.id) return null;
 
   try {
-    const response = await fetch(apiHistoryUrl(email, `&id=${encodeURIComponent(entry.id)}`));
+    const response = await fetch(apiHistoryUrl(email, `&id=${encodeURIComponent(entry.id)}`), {
+      headers: authHeaders()
+    });
     if (!response.ok) return null;
     const data = await response.json();
     return data?.entry?.analysis || null;
@@ -165,7 +170,7 @@ async function doSync(email) {
   let remote = [];
 
   try {
-    const response = await fetch(apiHistoryUrl(email));
+    const response = await fetch(apiHistoryUrl(email), { headers: authHeaders() });
     if (!response.ok) throw new Error(`history ${response.status}`);
     const data = await response.json();
     remote = Array.isArray(data.entries) ? data.entries : [];

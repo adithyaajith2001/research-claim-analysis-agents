@@ -156,9 +156,13 @@ function Account() {
     setConfirmClear(false);
   };
 
-  const saveName = () => {
-    const updated = updateDisplayName(nameDraft);
-    if (updated) setUser(updated);
+  const saveName = async () => {
+    try {
+      const updated = await updateDisplayName(nameDraft);
+      if (updated) setUser(updated);
+    } catch {
+      /* keep the old name if the server could not be reached */
+    }
     setEditing(false);
   };
 

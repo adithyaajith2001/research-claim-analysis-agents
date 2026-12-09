@@ -1,8 +1,8 @@
 import axios from "axios";
 
-// Backend address. Set VITE_API_URL in frontend/.env to change it.
-const API_BASE_URL =
-  import.meta.env.VITE_API_URL || "http://localhost:8000";
+// Backend address (VITE_API_URL in frontend/.env). Importing authService
+// also attaches the sign-in token to every request.
+import { API_BASE_URL } from "./authService";
 
 const POLL_INTERVAL_MS = 2000;
 const MAX_WAIT_MS = 15 * 60 * 1000;

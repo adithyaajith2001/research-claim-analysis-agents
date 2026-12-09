@@ -37,3 +37,7 @@ backend/data/analysis_cache.json
 backend/data/llm_cache.jsonl
 backend/data/history.json
 backend/data/shared_reports.json
+backend/data/users.json
+backend/data/usage.json
+backend/data/auth_secret.txt
+backend/data/*.tmp

@@ -1,14 +1,15 @@
-// Local account handling for ResearchClaimAI.
+// Accounts for ResearchClaimAI.
 //
-// Accounts are kept in this browser (localStorage). Passwords are never
-// stored as plain text: each is salted and hashed with SHA-256 first.
-// Google sign-in goes through Firebase and is stored as a session only.
-//
-// This is suitable for a demo. For production, replace it with Firebase
-// email/password sign-in (needs to be switched on in the Firebase console).
+// Accounts live on the backend (backend/auth.py): passwords are hashed
+// there with PBKDF2, and Google sign-ins are verified with Google before
+// they are trusted. The browser keeps only the current session: name,
+// email and a signed token that is sent with every API request.
 
-const USERS_KEY = "researchClaimUsers";
-const LEGACY_USER_KEY = "researchClaimUser";
+import axios from "axios";
+
+export const API_BASE_URL =
+  import.meta.env.VITE_API_URL || "http://localhost:8000";
+
 const SESSION_KEY = "loggedInUser";
 
 function read(key, fallback) {
@@ -32,101 +33,51 @@ function normaliseEmail(email) {
   return String(email || "").trim().toLowerCase();
 }
 
-async function hashPassword(password, salt) {
-  const data = new TextEncoder().encode(`${salt}:${password}`);
-  const digest = await crypto.subtle.digest("SHA-256", data);
-
-  return Array.from(new Uint8Array(digest))
-    .map((byte) => byte.toString(16).padStart(2, "0"))
-    .join("");
-}
-
-function newSalt() {
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-}
-
-function allUsers() {
-  const users = read(USERS_KEY, {});
-
-  // Move an account made by the old sign-up page (single user, plain
-  // password) into the new store. It is hashed on first successful login.
-  const legacy = read(LEGACY_USER_KEY, null);
-
-  if (legacy?.email && !users[normaliseEmail(legacy.email)]) {
-    users[normaliseEmail(legacy.email)] = {
-      name: legacy.name || legacy.email,
-      email: normaliseEmail(legacy.email),
-      legacyPassword: legacy.password,
-      createdAt: new Date().toISOString()
-    };
-    write(USERS_KEY, users);
+function errorMessage(error, fallback) {
+  const detail = error?.response?.data?.detail;
+  if (typeof detail === "string") return detail;
+  if (error?.request && !error?.response) {
+    return `Could not reach the ResearchClaimAI server at ${API_BASE_URL}.`;
   }
+  return fallback;
+}
 
-  return users;
+async function post(path, body, headers = {}) {
+  try {
+    const response = await axios.post(`${API_BASE_URL}${path}`, body, {
+      headers: { "Content-Type": "application/json", ...headers },
+      timeout: 20000
+    });
+    return response.data;
+  } catch (error) {
+    throw new Error(errorMessage(error, "Something went wrong. Please try again."));
+  }
 }
 
 export async function registerUser({ name, email, password }) {
-  const key = normaliseEmail(email);
-  const users = allUsers();
-
-  if (users[key]) {
-    throw new Error("An account with this email already exists. Please log in.");
-  }
-
-  const salt = newSalt();
-
-  users[key] = {
-    name: String(name || "").trim() || key,
-    email: key,
-    salt,
-    passwordHash: await hashPassword(password, salt),
-    createdAt: new Date().toISOString()
-  };
-
-  write(USERS_KEY, users);
-  localStorage.removeItem(LEGACY_USER_KEY);
+  const session = await post("/api/auth/signup", {
+    name: String(name || "").trim(),
+    email: normaliseEmail(email),
+    password
+  });
+  setSession(session);
+  return session;
 }
 
 export async function loginUser(email, password) {
-  const key = normaliseEmail(email);
-  const users = allUsers();
-  const account = users[key];
-
-  if (!account) {
-    throw new Error("No account found for this email. Please sign up first.");
-  }
-
-  let ok = false;
-
-  if (account.passwordHash) {
-    ok = (await hashPassword(password, account.salt)) === account.passwordHash;
-  } else if (account.legacyPassword !== undefined) {
-    ok = account.legacyPassword === password;
-
-    if (ok) {
-      // Upgrade the old plain-text password to a salted hash.
-      const salt = newSalt();
-      account.salt = salt;
-      account.passwordHash = await hashPassword(password, salt);
-      delete account.legacyPassword;
-      users[key] = account;
-      write(USERS_KEY, users);
-    }
-  }
-
-  if (!ok) {
-    throw new Error("Invalid email or password. Please try again.");
-  }
-
-  const session = {
-    name: account.name,
-    email: account.email,
-    provider: "password",
-    createdAt: account.createdAt
-  };
-
+  const session = await post("/api/auth/login", {
+    email: normaliseEmail(email),
+    password
+  });
   setSession(session);
+  return session;
+}
+
+// Google: the browser signs in with Firebase, the server checks the token.
+export async function loginWithGoogle(firebaseUser) {
+  const idToken = await firebaseUser.getIdToken();
+  const session = await post("/api/auth/google", { id_token: idToken });
+  setSession({ ...session, photoURL: session.photoURL || firebaseUser.photoURL });
   return session;
 }
 
@@ -139,7 +90,8 @@ export function setSession(user) {
 
 export function getSession() {
   const user = read(SESSION_KEY, null);
-  return user?.email ? user : null;
+  // Sessions from before server sign-in have no token: sign in again.
+  return user?.email && user?.token ? user : null;
 }
 
 export function clearSession() {
@@ -150,20 +102,45 @@ export function clearSession() {
   }
 }
 
-export function updateDisplayName(newName) {
+export function authHeaders() {
+  const token = getSession()?.token;
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
+export async function updateDisplayName(newName) {
   const session = getSession();
   const name = String(newName || "").trim();
-
   if (!session || !name) return session;
 
-  const users = allUsers();
-
-  if (users[session.email]) {
-    users[session.email].name = name;
-    write(USERS_KEY, users);
-  }
-
-  const updated = { ...session, name };
-  setSession(updated);
-  return updated;
+  const updated = await post("/api/auth/name", { name }, authHeaders());
+  const merged = { ...session, ...updated };
+  setSession(merged);
+  return merged;
 }
+
+// Every API call through axios carries the token. If the server says the
+// sign-in is no longer valid, end the session and go to the login page.
+axios.interceptors.request.use((config) => {
+  if (String(config.url || "").startsWith(API_BASE_URL)) {
+    config.headers = { ...authHeaders(), ...(config.headers || {}) };
+  }
+  return config;
+});
+
+axios.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    const url = String(error?.config?.url || "");
+    if (
+      error?.response?.status === 401 &&
+      url.startsWith(API_BASE_URL) &&
+      !url.includes("/api/auth/")
+    ) {
+      clearSession();
+      if (!window.location.pathname.startsWith("/login")) {
+        window.location.assign("/login");
+      }
+    }
+    return Promise.reject(error);
+  }
+);

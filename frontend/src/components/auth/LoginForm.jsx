@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { signInWithPopup } from "firebase/auth";
 import { auth, googleProvider } from "../../firebase";
-import { loginUser, setSession } from "../../services/authService";
+import { loginUser, loginWithGoogle } from "../../services/authService";
 
 import {
   FaBrain,
@@ -69,15 +69,8 @@ const LoginForm = () => {
 
       const user = result.user;
 
-      console.log("Google login successful:", user);
-
-      // Store Google user as the current session
-      setSession({
-        name: user.displayName || user.email,
-        email: user.email,
-        photoURL: user.photoURL,
-        provider: "google",
-      });
+      // The server verifies the Google sign-in before trusting it.
+      await loginWithGoogle(user);
 
       // Navigate only after successful login
       afterLogin();
@@ -100,6 +93,8 @@ const LoginForm = () => {
           "This website domain is not authorized in Firebase."
         );
 
+      } else if (!error.code) {
+        setError(error.message || "Google login failed.");
       } else {
         setError(
           `Google login failed: ${error.code || "Unknown error"}`

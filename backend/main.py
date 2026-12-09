@@ -13,6 +13,7 @@ import uuid
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 
@@ -116,6 +117,128 @@ class AnalysisRequest(BaseModel):
             "Maximum number of papers to retrieve"
         ),
     )
+
+
+# ============================================================
+# SIGN-IN (server-side accounts, see auth.py)
+# ============================================================
+
+import auth as accounts  # noqa: E402
+
+# Paths anyone may call. Everything else under /api/ needs a signed-in user.
+PUBLIC_PATHS = {"/", "/api/health", "/api/catalog"}
+
+
+def _is_public(method: str, path: str) -> bool:
+    if path in PUBLIC_PATHS or path.startswith("/api/auth/"):
+        return True
+    if not path.startswith("/api/"):
+        return True
+    # Read-only shared reports are meant to be opened without an account.
+    return method == "GET" and path.startswith("/api/share/")
+
+
+@app.middleware("http")
+async def require_sign_in(request: Request, call_next):
+    request.state.user = None
+    if request.method == "OPTIONS" or not accounts.auth_enabled():
+        return await call_next(request)
+    if not _is_public(request.method, request.url.path):
+        try:
+            request.state.user = accounts.user_from_header(
+                request.headers.get("authorization", "")
+            )
+        except accounts.AuthError as error:
+            return JSONResponse({"detail": error.message}, status_code=error.status)
+    return await call_next(request)
+
+
+def _signed_in_email(request: Request, claimed_email: str = "") -> str:
+    """The account the request is for. With sign-in on, it must be the caller's."""
+    user = getattr(request.state, "user", None)
+    if user is None:  # sign-in turned off (local use)
+        return claimed_email
+    if claimed_email and accounts.normalise_email(claimed_email) != user["email"]:
+        raise HTTPException(status_code=403, detail="That is not your account.")
+    return user["email"]
+
+
+def _count_new_analysis(request: Request) -> None:
+    user = getattr(request.state, "user", None)
+    if user is None:
+        return
+    try:
+        accounts.use_quota(user["email"])
+    except accounts.AuthError as error:
+        raise HTTPException(status_code=error.status, detail=error.message)
+
+
+def _auth_call(function, *args):
+    try:
+        return function(*args)
+    except accounts.AuthError as error:
+        raise HTTPException(status_code=error.status, detail=error.message)
+
+
+class SignUpRequest(BaseModel):
+    name: str = ""
+    email: str
+    password: str
+
+
+class LoginRequest(BaseModel):
+    email: str
+    password: str
+
+
+class GoogleLoginRequest(BaseModel):
+    id_token: str
+
+
+class RenameRequest(BaseModel):
+    name: str
+
+
+@app.get("/api/auth/config")
+def auth_config():
+    return {
+        "auth_required": accounts.auth_enabled(),
+        "daily_limit": accounts.daily_limit(),
+    }
+
+
+@app.post("/api/auth/signup")
+def auth_signup(body: SignUpRequest):
+    return _auth_call(accounts.signup, body.name, body.email, body.password)
+
+
+@app.post("/api/auth/login")
+def auth_login(body: LoginRequest):
+    return _auth_call(accounts.login, body.email, body.password)
+
+
+@app.post("/api/auth/google")
+def auth_google(body: GoogleLoginRequest):
+    return _auth_call(accounts.google_login, body.id_token)
+
+
+@app.get("/api/auth/me")
+def auth_me(request: Request):
+    # /api/auth/* skips the middleware check, so check here.
+    if not accounts.auth_enabled():
+        return {"user": None, "auth_required": False}
+    user = _auth_call(
+        accounts.user_from_header, request.headers.get("authorization", "")
+    )
+    return {"user": user, "auth_required": True}
+
+
+@app.post("/api/auth/name")
+def auth_rename(body: RenameRequest, request: Request):
+    user = _auth_call(
+        accounts.user_from_header, request.headers.get("authorization", "")
+    )
+    return _auth_call(accounts.rename, user["email"], body.name, user.get("provider", "password"))
 
 
 # ============================================================
@@ -596,8 +719,11 @@ def build_analysis_response(query, pipeline_output, elapsed_seconds):
 
 @app.post("/api/analyze")
 def analyze(
-    request: AnalysisRequest
+    request: AnalysisRequest,
+    http: Request,
 ):
+
+    _count_new_analysis(http)
 
     query = request.query.strip()
 
@@ -829,7 +955,8 @@ def cancel_job(job_id: str):
 
 @app.post("/api/jobs")
 def start_job(
-    request: AnalysisRequest
+    request: AnalysisRequest,
+    http: Request,
 ):
 
     query = request.query.strip()
@@ -891,6 +1018,9 @@ def start_job(
                     "Please wait for it to finish."
                 ),
             )
+
+        # Saved reports above are free; only a new analysis counts.
+        _count_new_analysis(http)
 
         job_id = uuid.uuid4().hex
 
@@ -1056,6 +1186,8 @@ async def start_upload_job(request: Request, filename: str = "paper.pdf"):
                 detail="Another analysis is still running. Please wait for it to finish.",
             )
 
+        _count_new_analysis(request)
+
         job_id = uuid.uuid4().hex
         JOBS[job_id] = {
             "job_id": job_id,
@@ -1148,7 +1280,7 @@ def _history_write(data: dict) -> None:
 
 
 class HistoryEntryRequest(BaseModel):
-    email: str
+    email: str = ""
     entry: dict
 
 
@@ -1241,12 +1373,12 @@ def delete_share(token: str):
 
 
 @app.get("/api/history")
-def get_history(email: str, id: str = ""):
+def get_history(request: Request, email: str = "", id: str = ""):
     """
     Without `id`: the account's list, newest first, WITHOUT the full
     reports (they are large). With `id`: that one entry, full report included.
     """
-    key = _history_email(email)
+    key = _history_email(_signed_in_email(request, email))
     if not key:
         raise HTTPException(status_code=400, detail="email is required")
 
@@ -1268,8 +1400,8 @@ def get_history(email: str, id: str = ""):
 
 
 @app.post("/api/history")
-def add_history(request: HistoryEntryRequest):
-    key = _history_email(request.email)
+def add_history(request: HistoryEntryRequest, http: Request):
+    key = _history_email(_signed_in_email(http, request.email))
     entry = request.entry
     if not key or not entry.get("id"):
         raise HTTPException(status_code=400, detail="email and entry id are required")
@@ -1284,8 +1416,8 @@ def add_history(request: HistoryEntryRequest):
 
 
 @app.delete("/api/history")
-def delete_history(email: str, id: str = ""):
-    key = _history_email(email)
+def delete_history(request: Request, email: str = "", id: str = ""):
+    key = _history_email(_signed_in_email(request, email))
     if not key:
         raise HTTPException(status_code=400, detail="email is required")
     with HISTORY_LOCK:
