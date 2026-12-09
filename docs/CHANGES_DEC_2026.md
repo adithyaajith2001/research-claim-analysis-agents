@@ -17,6 +17,24 @@ reviewed or reverted on its own.
 | 10 | Direct reader for the asked model's row in wide results tables | `claim_extraction_agent.py` | Recovers values Gemini skips; the Mistral 7B HumanEval 30.5 is now found even if Gemini proposes nothing |
 | 11 | Paper network on the comparisons tab | `components/dashboard/PaperNetwork.jsx` | The promised citation graph, drawn from the report's own comparisons |
 | 12 | Deployment: `render.yaml`, `frontend/vercel.json`, `docs/DEPLOY.md` | | Render (backend) + Vercel (frontend), free plans |
+| 13 | Gemini fix: API version pinned to v1beta, `GEMINI_MODEL` setting, automatic fallback when a model is not found | `llm_utils.py`, `config.py` | On the server every Gemini call failed: google-genai 3.x defaults to v1, which does not serve `gemini-flash-lite-latest` |
+| 14 | Claim checking: type "Mistral 7B scores 64% on MMLU" and get Matches / Close / Not supported against the papers | `frontend/src/utils/claimCheck.js`, dashboard, PDF | Checks a specific number, not just looks one up |
+
+## Live site (9 Dec 2026)
+
+- Website: https://researchclaimai.vercel.app (Vercel, branch `improvements`, folder `frontend`)
+- Backend: https://researchclaimai-api.onrender.com (Render, free plan, Singapore)
+- Tested live: "MMLU accuracy of Mistral 7B" gives 60.1 (matches the paper);
+  "GSM8K accuracy of Mistral 7B" gives 52.2 (Mistral 7B paper) and 50.0
+  (Mixtral paper), compared as agreeing; the claim "Mistral 7B scores 64%
+  on MMLU" is marked not supported (closest 60.1).
+- Render does not redeploy by itself: after a push, Render dashboard →
+  researchclaimai-api → Manual Deploy → Deploy latest commit.
+- Sign-in: Email/Password is switched off in the Firebase project, so
+  accounts fall back to the server, and Render's free plan wipes them on
+  every restart. The Firebase project owner should turn on Email/Password and
+  add `researchclaimai.vercel.app` to Authorized domains (Google sign-in
+  needs the domain too).
 
 ## What still needs a live run (needs your Gemini key)
 
