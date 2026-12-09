@@ -1,3 +1,4 @@
+import { topicClaimVerdict } from "./claimCheck";
 import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
 
@@ -106,6 +107,12 @@ export function downloadReportPdf(analysisData) {
   const modelLabel = models.join(", ");
   const noClaims = claims.length === 0;
   const info = levelInfo(data.confidenceLevel);
+
+  const verdict = topicClaimVerdict(data.topic, claims);
+  if (verdict) {
+    heading("Claim check");
+    paragraph(`${verdict.label}. ${verdict.text}`, 11);
+  }
 
   heading("Summary");
 

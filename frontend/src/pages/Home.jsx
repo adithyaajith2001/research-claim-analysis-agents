@@ -25,6 +25,7 @@ import "../styles/landing.css";
 
 const EXAMPLES = [
   "MMLU accuracy of Mistral 7B",
+  "Mistral 7B scores 64% on MMLU",
   "GSM8K accuracy of Mistral 7B",
   "HumanEval score of Llama 2 7B",
   "MMLU accuracy of GPT-4"
@@ -136,7 +137,7 @@ function Home() {
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="e.g. MMLU accuracy of Mistral 7B"
+                placeholder="Ask (MMLU accuracy of Mistral 7B) or check a claim (Mistral 7B scores 64% on MMLU)"
                 aria-label="Research question"
               />
               <button type="submit" disabled={!query.trim()}>

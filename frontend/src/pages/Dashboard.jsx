@@ -26,6 +26,7 @@ import {
 import { downloadReportPdf } from "../utils/reportPdf";
 import { downloadReportCsv } from "../utils/reportCsv";
 import PaperNetwork from "../components/dashboard/PaperNetwork";
+import { topicClaimVerdict } from "../utils/claimCheck";
 import { getSession } from "../services/authService";
 import { getFullReport, getHistory, syncHistory } from "../services/historyService";
 
@@ -646,6 +647,28 @@ function Dashboard({ sharedData = null }) {
             </div>
           )}
 
+
+          {/* ---------- CLAIM CHECK (when the user typed a claim) ---------- */}
+          {(() => {
+            const verdict = topicClaimVerdict(analysisData.topic, claims);
+            if (!verdict) return null;
+            return (
+              <section
+                className="rc-card db-rise"
+                style={{ "--i": 0, marginBottom: "1.25rem", padding: "1.1rem 1.25rem" }}
+                aria-label="Claim check"
+              >
+                <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", flexWrap: "wrap" }}>
+                  <Badge tone={verdict.tone}>{verdict.label}</Badge>
+                  <span style={{ color: "var(--muted)", fontSize: "0.9em" }}>
+                    Claimed {verdict.claimed.toFixed(1)}
+                    {verdict.closest ? ` · papers say ${verdict.closest.value.toFixed(1)}` : ""}
+                  </span>
+                </div>
+                <p style={{ margin: "0.6rem 0 0" }}>{verdict.text}</p>
+              </section>
+            );
+          })()}
 
           {/* ---------- SUMMARY ---------- */}
           <section className="db-hero">

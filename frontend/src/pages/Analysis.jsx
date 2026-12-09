@@ -14,6 +14,7 @@ import "../styles/analysis.css";
 
 const EXAMPLES = [
   "MMLU accuracy of Mistral 7B",
+  "Mistral 7B scores 64% on MMLU",
   "GSM8K accuracy of Mistral 7B",
   "HumanEval score of Llama 2 7B",
   "MMLU accuracy of Llama 2 13B",
@@ -155,7 +156,7 @@ const Analysis = () => {
               id="claim-input"
               rows="4"
               maxLength={MAX_LENGTH}
-              placeholder="e.g. MMLU accuracy of Mistral 7B"
+              placeholder="Ask (MMLU accuracy of Mistral 7B) or check a claim (Mistral 7B scores 64% on MMLU)"
               value={topic}
               onChange={(e) => {
                 setTopic(e.target.value);
