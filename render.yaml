@@ -21,6 +21,9 @@ services:
       # The Vercel address of the frontend, e.g. https://researchclaimai.vercel.app
       - key: CORS_ORIGINS
         sync: false
+      # Any Vercel address of the researchclaimai project (production and previews)
+      - key: CORS_ORIGIN_REGEX
+        value: "https://researchclaimai(-[a-z0-9-]+-epistemes-projects-69836a74)?\\.vercel\\.app"
       # Signs sign-in tokens; generated once so sign-ins survive restarts.
       - key: RCAI_AUTH_SECRET
         generateValue: true
